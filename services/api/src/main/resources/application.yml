@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: tangent-api
+  mvc:
+    problemdetails:
+      enabled: true   # errors come back as RFC 9457 JSON with a `detail` field
+  datasource:
+    url: jdbc:postgresql://localhost:5432/tangent
+    username: tangent
+    password: tangent
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: tangent-api
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+tangent:
+  ml-base-url: http://localhost:8000
+  topics:
+    user-events: user.events
+    wikipedia-content: raw.content.wikipedia
+  loaders:
+    summary:
+      enabled: true
+  trails:
+    beam-width: 6
+    max-neighbors: 30

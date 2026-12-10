@@ -1,0 +1,42 @@
+.PHONY: up up-all down logs psql topics api ml ingest-wiki clickstream mobile web test
+
+up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
+	docker compose up -d postgres redis redpanda redpanda-console
+
+up-all:        ## Start infra plus API and ML containers
+	docker compose --profile app up -d --build
+
+down:
+	docker compose --profile app down
+
+logs:
+	docker compose logs -f --tail=100
+
+psql:
+	docker compose exec postgres psql -U tangent -d tangent
+
+topics:        ## Create Kafka topics used by the pipeline
+	docker compose exec redpanda rpk topic create raw.content.wikipedia raw.content.youtube raw.content.openalex raw.content.museum content.linked user.events wiki.recentchange raw.content.wikipedia-dlt -p 3 || true
+
+api:           ## Run the Spring Boot API on the host (needs `make up`)
+	cd services/api && ./gradlew bootRun
+
+ml:            ## Run the FastAPI ML service on the host
+	cd services/ml && uv run uvicorn tangent_ml.main:app --reload --port 8000
+
+ingest-wiki:   ## Fetch Wikipedia summaries for a few seed titles into Kafka
+	cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" "Bloom filter" "Byzantine Empire"
+
+clickstream:   ## Download one month of English clickstream and build edges (see pipelines/offline/README.md)
+	cd pipelines/offline && uv run python build_clickstream_graph.py
+
+mobile:        ## Expo dev server; scan the QR code with Expo Go
+	cd apps/mobile && npx expo start
+
+web:           ## Same app in the browser at http://localhost:8081
+	cd apps/mobile && npx expo start --web
+
+test:
+	cd services/api && ./gradlew test
+	cd services/ml && uv run pytest -q
+	cd services/ingest && uv run pytest -q

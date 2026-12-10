@@ -1,0 +1,71 @@
+# Tangent
+
+Daily rabbit holes across everything (history, science, art, tech) that know what you already
+know. Trails mix Wikipedia articles, videos, papers and museum objects, linked through Wikidata
+and ordered using real Wikipedia clickstream navigation.
+
+See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts, metrics) and
+[docs/design.md](docs/design.md) for architecture and data sources.
+
+## Repo layout
+
+| Path | What |
+|---|---|
+| `apps/mobile` | One Expo (React Native, TypeScript) app for **iOS, Android and web**: trail cards, events |
+| `services/api` | Java 25 + Spring Boot 4: trails (beam search), concept search, event ingestion to Kafka, Flyway schema |
+| `services/ml` | Python FastAPI: embeddings, bridge text via OpenRouter, (later) ranker + knowledge model |
+| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka (Wikipedia done; YouTube, OpenAlex, museums next) |
+| `pipelines/offline` | DuckDB batch jobs: clickstream → concept graph (done), embeddings, trail pool, ranker training |
+| `infra` | Postgres init; Terraform for AWS goes in `infra/terraform` at launch |
+| `evals` | Labeled sets for entity linking and bridge faithfulness |
+
+## Prerequisites
+
+- Docker Desktop (or OrbStack) for Postgres + pgvector, Redis, Redpanda
+- Java 25, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 22+
+- Expo Go on your phone
+
+## Quick start (everything local, $0)
+
+```bash
+cp .env.example .env              # set WIKIMEDIA_USER_AGENT contact; OPENROUTER_API_KEY when you need bridges
+make up                           # Postgres :5432, Redis :6379, Redpanda :19092, console http://localhost:8088
+make topics
+make clickstream                  # ~450 MB download, builds concepts.parquet + edges.parquet
+cd pipelines/offline && uv run python build_clickstream_graph.py --input data/clickstream-enwiki-*.tsv.gz --top-concepts 200000 --load
+make api                          # http://localhost:8080 (Flyway creates the schema on first start)
+make web                          # app in your browser at http://localhost:8081
+make mobile                       # or scan the QR code with Expo Go on your phone
+```
+
+Try it:
+
+```bash
+curl -s localhost:8080/api/concepts/search?q=silk | jq
+curl -s -X POST localhost:8080/api/trails/generate -H 'Content-Type: application/json' \
+  -d '{"seedTitle":"Silk Road","length":6}' | jq '.steps[].title'
+```
+
+Summaries reach cards through Kafka: the Wikipedia connector publishes to `raw.content.wikipedia`,
+and the API's `SummaryLoader` upserts summary, thumbnail and Wikidata ID onto the matching concept
+(idempotent; bad messages go to `raw.content.wikipedia-dlt` after retries). Concepts that haven't
+been fetched yet show "Summary not fetched yet" until the bulk backfill (PLAN task 1.3) runs:
+
+```bash
+make ingest-wiki   # or: cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" …
+```
+
+On a phone, `localhost` means the phone: start Expo with
+`EXPO_PUBLIC_API_URL=http://<your-laptop-LAN-IP>:8080 npx expo start`.
+
+## Tests
+
+```bash
+make test        # Spring tests need Docker running (Testcontainers)
+```
+
+## Data licensing
+
+Wikipedia text is CC BY-SA 4.0 (attribute, share-alike). Wikidata, OpenAlex metadata and museum
+open-access items are CC0. YouTube is embed-only. Never rehost content from other sources: show a
+summary and link out.

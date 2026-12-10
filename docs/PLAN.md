@@ -1,0 +1,223 @@
+# Tangent: Execution Plan
+
+> Daily rabbit holes across everything (history, science, art, tech, culture) that know what you
+> already know. Trails mix Wikipedia articles, videos, papers and museum objects, ordered by how
+> millions of people actually navigate Wikipedia.
+
+This is the working plan: what we build, in what order, how we know each piece is done, and what
+it should produce for the resume. Architecture details live in [design.md](design.md).
+
+---
+
+## 1. Goals
+
+| Goal | Measured by |
+|---|---|
+| A product people come back to | 100+ real users, D7 retention ≥ 25%, trail completion rate |
+| Fill resume gaps for big tech | Java (Spring Boot), distributed systems (Kafka), recommendation/ranking, RAG with evals, AWS |
+| Defensible ML, not a wrapper | Offline metrics (NDCG@10, entity-linking precision, bridge faithfulness) and one real A/B result |
+| Cheap | $0 while building locally; ~$30/mo at launch, covered by AWS credits |
+
+**Non-goals for v1:** iOS App Store release, user-generated content beyond trail remixes,
+languages other than English, more than 5 sources.
+
+---
+
+## 2. Where we are (Phase 0: done)
+
+- [x] Monorepo: `apps/mobile` (Expo), `services/api` (Spring Boot 4, Java 25), `services/ml`
+      (FastAPI), `services/ingest` (connectors), `pipelines/offline` (DuckDB)
+- [x] Docker Compose: Postgres 17 + pgvector + pg_trgm, Redis 7, Redpanda + console
+- [x] Flyway schema V1: concepts, concept_edges, content_items, content_concepts, users,
+      user_concept_knowledge, bridges, trails, trail_steps, interaction_events
+- [x] Clickstream pipeline: Nov 2026 dump → 200K concepts, 3.6M edges loaded (1M/10.6M possible)
+- [x] API: concept search, beam-search trail generation, event ingestion → Kafka
+- [x] Wikipedia connector: REST summaries → `ContentNode` → `raw.content.wikipedia`
+- [x] Expo app for iOS, Android **and web** (one codebase): seed input, swipeable trail cards,
+      Back/Next + arrow keys on desktop, event tracking
+- [x] Unit tests: trail finder, connector normalization, clickstream build, ML app
+
+**Known problems seen in real trails** (these drive Phase 1):
+1. Drift: `Silk Road → Silk → Bombyx mori → Morus alba → Tom McClintock → …`
+2. Echo chambers: `Taylor Swift → 5 of her albums`
+3. "List of …" and bot-inflated pages (`.xxx` in the top 5)
+4. ~~Cards have no summaries~~ fixed by 1.2: `SummaryLoader` consumes `raw.content.wikipedia`;
+   replaying 36 messages left an identical row fingerprint, consumer lag 0. Remaining: backfill (1.3)
+
+---
+
+## 3. How we work
+
+**Branching and commits**
+- `main` is always runnable. One branch per task: `feat/summary-loader`, `fix/trail-drift`.
+- Small commits with clear messages; open a PR to `main` even when working alone (CI runs there,
+  and the PR history becomes portfolio evidence).
+
+**Definition of done for every task**
+1. Code + tests (unit tests always; Testcontainers integration test when it touches Postgres/Kafka)
+2. `make test` passes locally and in CI
+3. A measurable check where relevant (a metric, a latency number, a screenshot)
+4. README/design doc updated if behavior or setup changed
+
+**Weekly rhythm (part-time, ~8–12 h/week)**
+- Mon: pick the week's tasks from this file
+- Mid-week: build
+- Weekend: test with friends, write down metrics in `docs/metrics.md`, adjust next week
+
+**Decision log:** record notable choices as short ADRs in `docs/adr/NNN-title.md`
+(context → decision → consequences). These become interview talking points.
+
+---
+
+## 4. Phases
+
+Timeline assumes part-time work around co-op. Each phase ends with something usable.
+
+### Phase 1: Trails worth reading (3–4 weeks)
+
+**Outcome:** 10 friends use the app daily; trails stay on topic and have real cards.
+
+| # | Task | Details | Done when |
+|---|---|---|---|
+| 1.1 | Push to GitHub + CI | Private repo, GitHub Actions: Gradle tests, pytest, `tsc` | CI green on a PR |
+| 1.2 ✅ | Summary loader | Kafka consumer (Java, Spring Kafka) on `raw.content.wikipedia` → upsert `concepts.summary/qid/thumbnail_url`; idempotent on `source:external_id` | Replaying the topic twice gives identical rows |
+| 1.3 | Bulk summary backfill | Connector batch mode over the 200K titles with rate limiting + retries; resumable via a checkpoint | ≥ 95% of concepts have a summary |
+| 1.4 | Graph hygiene | Drop `List of…`, year/date pages, bot spikes (pageviews/clickstream ratio outliers), redirects | Top-100 concepts look human-curated on inspection |
+| 1.5 | Embeddings | Embed summaries with `bge-small-en-v1.5` (Colab GPU or overnight CPU) → `concepts.embedding` (halfvec) + HNSW index | `/api/concepts/{id}/similar` returns sensible neighbors |
+| 1.6 | Coherence + variety scoring | Trail score adds: similarity of each step to the trail centroid (anti-drift), penalty for same-category consecutive steps (anti-echo), surprise bonus (start/end distance) | Hand-labeled set of 50 trails: ≥ 80% rated "coherent" by 2 raters |
+| 1.7 | In-memory graph | Load top-30 edges per node into CSR arrays at startup; Postgres stays the source of truth | p95 trail generation < 50 ms (k6) |
+| 1.8 | Bridge text | ML service generates "why this connects" per edge via OpenRouter; cached in `bridges`; API attaches to trail steps | Bridges shown on cards; cost per 1K bridges recorded |
+| 1.9 | Bridge faithfulness eval | 100 bridges labeled faithful/unfaithful; LLM-judge agreement measured; regenerate failures | ≥ 90% faithful |
+| 1.10 | App polish | Card design, "from X" breadcrumb, progress, Go deeper, Know it, saves list, error/empty states | 10 friends complete ≥ 3 trails each |
+| 1.11 | Expo Router + web | Move screens to Expo Router (`src/app/`), URL per trail (`/trail/[id]`), responsive layout, keyboard nav (done: max-width column, Back/Next, arrow keys) | Same trail works on phone and at a browser URL |
+
+**Resume evidence:** p95 trail latency, coherence rate, bridge faithfulness %, cost per 1K bridges.
+
+### Phase 2: Mixed media + entity linking (3 weeks)
+
+**Outcome:** trails include videos, papers and museum objects attached to the right concepts.
+
+| # | Task | Details | Done when |
+|---|---|---|---|
+| 2.1 | Connector framework | Base class: fetch → normalize to `ContentNode` → produce; retries, rate limits, checkpoints, metrics | New connector = one file + tests |
+| 2.2 | OpenAlex connector | Top-cited works per concept area; abstract (where licensed), year, authors, citations | 20K+ papers ingested |
+| 2.3 | Museum connectors | Smithsonian Open Access (CC0 only) + Met API (`isPublicDomain`) | 20K+ objects with images |
+| 2.4 | YouTube connector | Nightly batch search for popular concepts within the 10K units/day quota; embed-only; store IDs + metadata only | Videos for top 2K concepts |
+| 2.5 | Entity linker | Candidates via pg_trgm on titles/aliases (from Wikidata) → embedding rerank → LLM fallback for ambiguous cases; consumer `raw.content.*` → `content.linked` → `content_concepts` | Running continuously off Kafka |
+| 2.6 | Linker eval set | 300 hand-labeled items across sources in `evals/entity_linking/` | Precision ≥ 0.85, recall ≥ 0.70 reported in README |
+| 2.7 | Mixed-media trails | Trail assembly picks the best attached item per step; constraint ≥ 2 media types per trail | Example trails in README with screenshots |
+| 2.8 | Wikidata edges | Typed relations (influenced by, part of, located in) as a second edge source | Coverage for concepts with sparse clickstream |
+
+**Resume evidence:** items ingested, linker precision/recall, Kafka throughput (events/s).
+
+### Phase 3: Personalization (3 weeks)
+
+**Outcome:** each user's trails target their frontier; we can measure whether ranking helps.
+
+| # | Task | Details | Done when |
+|---|---|---|---|
+| 3.1 | Auth | Supabase Auth (Google/Apple sign-in), JWT verified in Spring Security; `users` rows | Sign-in works in the app |
+| 3.2 | Onboarding | Pick interests + swipe know/don't on ~15 concepts → initial knowledge | < 2 min flow, completion tracked |
+| 3.3 | Event pipeline | Kafka consumers: durable sink to `interaction_events` (idempotent on `event_id`), knowledge updater, trending counters | Replaying events is safe; lag dashboard |
+| 3.4 | Knowledge model | `p_known` updates from know_it/complete/skip; propagation to graph neighbors; frontier query | Unit tests + offline replay looks sensible |
+| 3.5 | Candidate pool | Nightly precompute of popular trails + per-request personalized trails | Feed served from Redis in < 30 ms |
+| 3.6 | Learned ranker | LightGBM LambdaMART on trail features (coherence, surprise, novelty, interest match, media mix, popularity); labels = completion/save | Offline NDCG@10 beats heuristic |
+| 3.7 | A/B framework | Deterministic bucketing by hash(user_id, experiment); exposure logging; per-variant metrics | First A/B readout: heuristic vs ranker |
+| 3.8 | Analytics | PostHog for funnels and retention cohorts | D1/D7 visible |
+
+**Resume evidence:** NDCG lift, A/B result on completion rate, retention numbers.
+
+### Phase 4: Prep mode, trending, social, web (2–3 weeks)
+
+| # | Task | Done when |
+|---|---|---|
+| 4.1 | Prep mode: free text ("Lisbon trip next week") → entity linking → seed concepts → constrained trail | 20 prep prompts produce on-topic trails |
+| 4.2 | Trending: Wikimedia EventStreams + hourly Pageviews → spike detection in Redis → trending trails | Trend-to-trail latency measured |
+| 4.3 | Daily trail + push notifications (Expo push), per timezone, deduped | Delivered to test devices |
+| 4.4 | Share + remix: share link with preview image (Expo Router static rendering), follow friends, branch from a friend's trail | Shared link opens the trail in a browser |
+| 4.5 | Web deploy: `expo export --platform web` → Vercel; landing route; hidden admin route for eval + A/B dashboard | Public URL anyone can open |
+| 4.6 | Knowledge map (fog of war) + monthly recap | Visible in app |
+
+### Phase 5: Hardening and launch (2 weeks)
+
+| # | Task | Done when |
+|---|---|---|
+| 5.1 | AWS account (only now), budget alerts at $5/$20/$50 | Alerts confirmed |
+| 5.2 | Terraform: VPC (public subnet), EC2 t4g.medium, EBS, S3, IAM, security groups; no ALB/NAT/RDS/EKS/MSK | `terraform apply` from scratch works |
+| 5.3 | Deploy: GHCR images + Docker Compose on EC2, Caddy for TLS, GitHub Actions deploy job | Push to main → deployed |
+| 5.4 | Observability: OpenTelemetry → Grafana Cloud, Sentry for app + API | Traces across API → ML → Postgres |
+| 5.5 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README |
+| 5.6 | Launch: Waterloo Discords/clubs, r/wikipedia-style communities | 100+ users |
+| 5.7 | Write-up: README with architecture diagram, metrics, demo video, ADRs | Ready to link on the resume |
+
+---
+
+## 5. Accounts and setup by phase
+
+| When | Account / setup | Why | Cost |
+|---|---|---|---|
+| **Now** | GitHub repo (you're already signed in to `gh`) | Backup + CI; the project folder is deleted with this Claude session | Free |
+| **Now** | Wikimedia User-Agent contact (no account) | Wikimedia blocks generic clients; put a contact (e.g. your GitHub URL) in `.env` | Free |
+| **Now** | Expo Go on your phone (no account needed to start) | Run the app on a real device | Free |
+| Phase 1 (bridges) | OpenRouter: a **new key just for Tangent** with a $5 limit | Bridge text generation | ~$5–10 total |
+| Phase 1 (embeddings) | Google account for Colab (you have one) | Free GPU for embeddings | Free |
+| Phase 2 | Google Cloud project + YouTube Data API key | Video cards | Free (quota) |
+| Phase 2 | api.data.gov key (Smithsonian) | Museum objects | Free |
+| Phase 2 | OpenAlex: check whether a free key is now required | Papers | Free |
+| Phase 3 | Supabase project | Auth | Free tier |
+| Phase 3 | PostHog | Product analytics | Free tier |
+| Phase 4 | Expo account (EAS) | Push notifications, builds | Free tier |
+| Phase 4 | Vercel | Hosts the Expo web build | Free |
+| Phase 5 | **AWS** (not before: credits clock starts at sign-up) | Hosting | $0 on credits |
+| Phase 5 | Grafana Cloud, Sentry | Observability | Free tiers |
+| Optional | AWS Student Rewards, GitHub Student Developer Pack | Extra credits | Free |
+| Optional | Apple Developer ($99/yr), Google Play ($25 once) | Store releases | Paid, skip for v1 |
+
+**Secrets rule:** every key goes in `.env` (git-ignored) locally and GitHub Actions secrets in CI.
+Never commit keys; never reuse keys from other projects.
+
+---
+
+## 6. Metrics to collect (fill in as you go)
+
+| Area | Metric | Target |
+|---|---|---|
+| Product | D1 / D7 retention | 40% / 25% |
+| Product | Trail completion rate | ≥ 50% |
+| Product | Shares per 100 trails | track |
+| Trails | Coherence rate (human-rated) | ≥ 80% |
+| Trails | p95 generation latency | < 50 ms |
+| Bridges | Faithfulness | ≥ 90% |
+| Linking | Precision / recall | ≥ 0.85 / 0.70 |
+| Ranking | Offline NDCG@10 lift vs heuristic | > 0 |
+| Ranking | A/B lift on completion | measured |
+| Systems | Events/s through Kafka, consumer lag | track |
+| Cost | $/month, $ per 1K bridges | < $30, track |
+
+---
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Scope creep (many sources) | Phase 1 is Wikipedia only; each source is a plugin added later |
+| 8 GB laptop | 200K concepts locally, Docker capped at 4 GB, stop stack when idle (`make down`) |
+| Disk space (~45 GB free) | Keep `pipelines/offline/data` pruned; DuckDB temp capped at 10 GB |
+| Bridge hallucination | Grounded prompt, NO_CONNECTION escape, faithfulness eval, user reports |
+| YouTube quota | Nightly batches for popular concepts, cache IDs |
+| Licensing | Show CC0 / CC BY(-SA) with attribution; embed or link everything else |
+| Cold start | Onboarding swipes + popularity priors + trending trails |
+| Losing the code | Push to GitHub before anything else |
+
+---
+
+## 8. Resume bullets this should produce
+
+- Built a mixed-media recommendation engine linking **N** concepts across Wikipedia, OpenAlex,
+  YouTube and museum archives via entity resolution (**P** precision), served by Java Spring Boot
+  with beam search over a **E**-edge clickstream graph at **L** ms p95.
+- Streamed user events through Kafka (Redpanda) into a real-time knowledge model and LightGBM
+  ranker; A/B test improved trail completion by **X%**.
+- Grounded LLM bridge generation with a faithfulness eval (**F%**), cached per edge to keep cost
+  under **$C** per 1K trails; deployed on AWS (EC2, S3, Terraform, CI/CD) for **U** users with
+  **R%** D7 retention.

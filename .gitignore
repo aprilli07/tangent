@@ -1,0 +1,16 @@
+.env
+.DS_Store
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+.gradle/
+.idea/
+.vscode/
+# Large offline data (dumps, clickstream, parquet). Keep out of git.
+pipelines/offline/data/
+*.parquet
+*.duckdb

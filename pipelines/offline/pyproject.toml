@@ -1,0 +1,15 @@
+[project]
+name = "tangent-offline"
+version = "0.1.0"
+description = "Batch jobs: clickstream graph, embeddings, trail pool, ranker training"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=1.1",
+    "httpx>=0.27",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
