@@ -14,6 +14,3 @@ build/
 pipelines/offline/data/
 *.parquet
 *.duckdb
-
-# backfill checkpoints
-.state/

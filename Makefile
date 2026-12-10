@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill clickstream mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki clickstream mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -26,9 +26,6 @@ ml:            ## Run the FastAPI ML service on the host
 
 ingest-wiki:   ## Fetch Wikipedia summaries for a few seed titles into Kafka
 	cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" "Bloom filter" "Byzantine Empire"
-
-backfill:      ## Fetch summaries for every concept without one (resumable; needs `make api` running)
-	cd services/ingest && uv run python -u -m tangent_ingest.backfill
 
 clickstream:   ## Download one month of English clickstream and build edges (see pipelines/offline/README.md)
 	cd pipelines/offline && uv run python build_clickstream_graph.py
