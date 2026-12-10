@@ -31,7 +31,7 @@ def latest_month() -> str:
     months = re.findall(r'href="(\d{4}-\d{2})/"', html)
     if not months:
         raise SystemExit("Could not find any clickstream months at " + BASE)
-    return sorted(months)[-1]
+    return max(months)
 
 
 def download(month: str) -> Path:

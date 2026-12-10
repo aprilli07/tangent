@@ -24,9 +24,9 @@ def test_build_keeps_top_concepts_and_normalizes_weights(tmp_path, monkeypatch):
     titles = [t for (t,) in con.execute("SELECT title FROM concepts ORDER BY inbound_clicks DESC").fetchall()]
     assert titles == ["Silk Road", "Caravanserai", "Marco Polo"]
 
-    weights = dict(
-        ((s, d), w) for s, d, w in con.execute("SELECT src, dst, weight FROM edges").fetchall()
-    )
+    weights = {
+        (s, d): w for s, d, w in con.execute("SELECT src, dst, weight FROM edges").fetchall()
+    }
     assert weights[("Silk Road", "Caravanserai")] == 0.75
     assert weights[("Silk Road", "Marco Polo")] == 0.25
     assert ("Silk Road", "Obscure Page") not in weights
