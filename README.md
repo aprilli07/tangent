@@ -53,6 +53,7 @@ been fetched yet show "Summary not fetched yet" until the bulk backfill (PLAN ta
 
 ```bash
 make ingest-wiki   # or: cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" …
+make backfill      # all concepts, 20 per request, ~50 min for 200K; Ctrl-C and re-run to resume
 ```
 
 On a phone, `localhost` means the phone: start Expo with
