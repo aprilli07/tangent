@@ -49,6 +49,7 @@ class Completion:
     prompt_tokens: int | None
     completion_tokens: int | None
     cost_usd: Decimal | None
+    latency_ms: int = 0  # the HTTP round trip(s) only, not time spent waiting for a free slot
 
 
 @dataclass(frozen=True)
@@ -82,9 +83,12 @@ def build_messages(src: ConceptText, dst: ConceptText) -> list[dict[str, str]]:
 
 def clean(text: str) -> str | None:
     """The model's reply as card text, or None for NO_CONNECTION / empty replies."""
-    text = text.strip().strip('"“”').strip()
+    text = text.strip()
+    if len(text) > 1 and text[0] in '"“' and text[-1] in '"”' and text.count('"') + text.count("“") <= 2:
+        text = text[1:-1].strip()  # the whole reply wrapped in quotes; a quoted title inside stays intact
     if not text or text.upper().startswith("NO_CONNECTION"):
         return None
+    text = re.sub(r"(\*{1,2}|_{1,2})(\S[^*_]*?\S|\S)\1", r"\2", text)  # markdown *emphasis* -> plain
     text = re.sub(r"\s+", " ", text)
     words = text.split(" ")
     if len(words) > MAX_WORDS + 10:  # far over budget: cut at the last sentence that fits
@@ -111,6 +115,7 @@ class OpenRouter:
         if not self.api_key:
             raise LlmUnavailable("OPENROUTER_API_KEY is not set (add a Tangent-only key to .env)")
         async with self._slots:
+            start = time.perf_counter()
             for attempt in range(3):
                 resp = await self.client.post(
                     OPENROUTER_URL,
@@ -132,6 +137,7 @@ class OpenRouter:
                     raise LlmUnavailable(f"OpenRouter refused the request ({resp.status_code})")
                 resp.raise_for_status()
                 break
+            latency_ms = int((time.perf_counter() - start) * 1000)
         body = resp.json()
         usage = body.get("usage") or {}
         cost = usage.get("cost")
@@ -140,6 +146,7 @@ class OpenRouter:
             prompt_tokens=usage.get("prompt_tokens"),
             completion_tokens=usage.get("completion_tokens"),
             cost_usd=Decimal(str(cost)) if cost is not None else None,
+            latency_ms=latency_ms,
         )
 
 
@@ -147,7 +154,7 @@ class BridgeStore(Protocol):
     async def cached(self, src_id: int, dst_id: int) -> Bridge | None: ...
     async def concepts(self, ids: list[int]) -> dict[int, ConceptText]: ...
     async def save(self, src_id: int, dst_id: int, text: str | None, citations: list[dict], model: str,
-                   completion: Completion, latency_ms: int) -> None: ...
+                   completion: Completion) -> None: ...
     async def stats(self) -> dict: ...
 
 
@@ -198,12 +205,10 @@ class BridgeService:
         if missing:
             raise UnknownConcept(f"No usable concept with a summary: {missing}")
         src, dst = found[src_id], found[dst_id]
-        start = time.perf_counter()
         completion = await self.llm.complete(build_messages(src, dst))
-        latency_ms = int((time.perf_counter() - start) * 1000)
         text = clean(completion.text)
         citations = [{"title": c.title, "url": c.url} for c in (src, dst)]
-        await self.store.save(src_id, dst_id, text, citations, self.llm.model, completion, latency_ms)
+        await self.store.save(src_id, dst_id, text, citations, self.llm.model, completion)
         return Bridge(src_id, dst_id, text, self.llm.model, cached=False)
 
     async def stats(self) -> dict:
@@ -235,7 +240,7 @@ class PostgresBridgeStore:
             ).fetchall()
         return {r[0]: ConceptText(r[1], r[2], wikipedia_url(r[1])) for r in rows}
 
-    async def save(self, src_id, dst_id, text, citations, model, completion, latency_ms) -> None:
+    async def save(self, src_id, dst_id, text, citations, model, completion) -> None:
         async with self.pool.connection() as conn:
             await conn.execute(
                 """
@@ -245,7 +250,8 @@ class PostgresBridgeStore:
                 ON CONFLICT (src_concept_id, dst_concept_id) DO NOTHING
                 """,
                 (src_id, dst_id, text, json.dumps(citations), model, PROMPT_VERSION,
-                 completion.prompt_tokens, completion.completion_tokens, completion.cost_usd, latency_ms),
+                 completion.prompt_tokens, completion.completion_tokens, completion.cost_usd,
+                 completion.latency_ms),
             )
 
     async def stats(self) -> dict:

@@ -37,7 +37,7 @@ class MemoryStore:
     async def concepts(self, ids):
         return {i: self.concepts_by_id[i] for i in ids if i in self.concepts_by_id}
 
-    async def save(self, src_id, dst_id, text, citations, model, completion, latency_ms):
+    async def save(self, src_id, dst_id, text, citations, model, completion):
         self.rows.setdefault((src_id, dst_id), {"text": text, "model": model, "citations": citations,
                                                 "cost": completion.cost_usd})
 
@@ -57,6 +57,9 @@ CONCEPTS = {
     ("   ", None),
     ('"Caravans rested at caravanserais."', "Caravans rested at caravanserais."),
     ("Traders  on the\n Silk Road  slept here.", "Traders on the Silk Road slept here."),
+    ('"Save Your Tears" is a single from *After Hours*.', '"Save Your Tears" is a single from After Hours.'),
+    ("It is **very** old and _rare_.", "It is very old and rare."),
+    ("A 5*3 grid stays as written.", "A 5*3 grid stays as written."),
 ])
 def test_clean(raw, expected):
     assert b.clean(raw) == expected
@@ -79,6 +82,7 @@ def test_openrouter_sends_usage_request_and_reads_cost():
     assert out.text == "Caravans stopped at caravanserais."
     assert (out.prompt_tokens, out.completion_tokens, out.cost_usd) == (600, 40, Decimal("0.000076"))
     assert seen["usage"] == {"include": True} and seen["model"] == "test/model" and seen["max_tokens"] == 160
+    assert out.latency_ms >= 0
 
 
 def test_openrouter_retries_rate_limits(monkeypatch):
