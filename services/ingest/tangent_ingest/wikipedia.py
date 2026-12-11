@@ -25,6 +25,7 @@ def to_node(payload: dict) -> ContentNode:
         kind="article",
         title=payload["title"],
         summary=payload.get("extract"),
+        description=payload.get("description"),
         url=payload["content_urls"]["desktop"]["page"],
         media_url=(payload.get("thumbnail") or {}).get("source"),
         license="CC BY-SA 4.0",

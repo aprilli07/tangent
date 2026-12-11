@@ -9,6 +9,10 @@ Exclusion rules:
   date         years, decades, centuries, "2026 in film", "Deaths in 2026", calendar days
   no_summary   nothing to show on a card (redirects, deleted pages); clears once one arrives
 
+Every concept also gets a `category` read from its Wikipedia short description: the head noun of
+"2008 studio album by Taylor Swift" is `album`, of "Sultan of the Ottoman Empire" `sultan`. Trail
+scoring penalizes consecutive steps of the same category (anti-echo).
+
 Separately, `suspected_bot_traffic` marks pages whose visits look automated: most arrive with no
 referrer and almost nobody clicks onward (Ansel Adams, Hyphen-minus and .xyz got 77-99% of visits
 this way). That says the visit count is fake, not that the topic is bad, so those pages stay
@@ -37,6 +41,38 @@ DATE = re.compile(
     r")$"
 )
 
+# A short description is "<modifiers> <head noun> <connector> <details>". Everything from the
+# first connector on is detail: "Emperor of China from 1402 to 1424" -> "Emperor".
+CONNECTOR = re.compile(
+    r"\s(?:of|by|in|from|for|at|on|to|with|about|between|during|since|after|before|under|near|"
+    r"and|or|who|which|that|whose|where|"
+    r"owned|provided|based|located|founded|named|made|written|directed|produced|used|identified|"
+    r"considered|known|primarily|mainly|mostly|usually|generally|especially|"
+    r"\w+ing)\b|[,;:(–—]|\s-\s"
+)
+# Same thing, different word: these count as one category.
+CATEGORY_ALIASES = {
+    "actress": "actor", "actors": "actor", "singer-songwriter": "singer", "songwriter": "singer",
+    "footballer": "player", "sportsperson": "athlete", "businesswoman": "businessperson",
+    "businessman": "businessperson", "chairwoman": "chair", "chairman": "chair", "queen": "monarch",
+    "king": "monarch", "empress": "emperor", "princess": "prince", "duchess": "duke", "countess": "count",
+    "movie": "film", "albums": "album", "ep": "album", "mixtape": "album", "soundtrack": "album",
+    "single": "song",
+}
+
+
+def category(description: str | None) -> str | None:
+    """Head noun of a Wikipedia short description, lowercased; None when there is nothing to read."""
+    if not description:
+        return None
+    head = CONNECTOR.split(description.strip(), maxsplit=1)[0]
+    words = [w for w in re.findall(r"[\w'’-]+", head) if not w.isdigit()]
+    if not words:
+        return None
+    word = words[-1].lower().strip("'’-")
+    return CATEGORY_ALIASES.get(word, word) or None
+
+
 # A page counts as bot traffic when at least this share of its visits have no referrer...
 BOT_DIRECT_SHARE = 0.6
 # ...and fewer than this share of visits click onward to another article (median is ~32%).
@@ -53,6 +89,7 @@ class ConceptStats:
     in_direct: int | None
     out_link: int | None
     has_summary: bool
+    description: str | None = None
 
 
 def classify(c: ConceptStats) -> str | None:
@@ -76,22 +113,27 @@ def run(dsn: str, dry_run: bool) -> Counter:
 
     with psycopg.connect(dsn) as conn:
         rows = conn.execute(
-            "SELECT id, title, pageviews_30d, in_direct_30d, out_link_30d, summary IS NOT NULL FROM concepts"
+            "SELECT id, title, pageviews_30d, in_direct_30d, out_link_30d, summary IS NOT NULL, short_description"
+            " FROM concepts"
         ).fetchall()
         stats = [ConceptStats(*r) for r in rows]
-        decisions = [(c.id, classify(c), looks_like_bot_traffic(c)) for c in stats]
-        counts = Counter(reason or "kept" for _, reason, _ in decisions)
-        counts["(suspected bot traffic, kept usable)"] = sum(bot for _, _, bot in decisions)
+        decisions = [(c.id, classify(c), looks_like_bot_traffic(c), category(c.description)) for c in stats]
+        counts = Counter(reason or "kept" for _, reason, _, _ in decisions)
+        counts["(suspected bot traffic, kept usable)"] = sum(bot for _, _, bot, _ in decisions)
+        counts["(with a category)"] = sum(cat is not None for _, reason, _, cat in decisions if reason is None)
         if dry_run:
             return counts
-        conn.execute("CREATE TEMP TABLE hygiene (id bigint PRIMARY KEY, reason text, bot boolean) ON COMMIT DROP")
-        with conn.cursor().copy("COPY hygiene (id, reason, bot) FROM STDIN") as copy:
+        conn.execute(
+            "CREATE TEMP TABLE hygiene (id bigint PRIMARY KEY, reason text, bot boolean, category text) ON COMMIT DROP"
+        )
+        with conn.cursor().copy("COPY hygiene (id, reason, bot, category) FROM STDIN") as copy:
             for row in decisions:
                 copy.write_row(row)
         conn.execute("""
-            UPDATE concepts c SET excluded_reason = h.reason, suspected_bot_traffic = h.bot
+            UPDATE concepts c SET excluded_reason = h.reason, suspected_bot_traffic = h.bot, category = h.category
             FROM hygiene h WHERE h.id = c.id
-              AND (c.excluded_reason IS DISTINCT FROM h.reason OR c.suspected_bot_traffic <> h.bot)
+              AND (c.excluded_reason IS DISTINCT FROM h.reason OR c.suspected_bot_traffic <> h.bot
+                   OR c.category IS DISTINCT FROM h.category)
         """)
     return counts
 

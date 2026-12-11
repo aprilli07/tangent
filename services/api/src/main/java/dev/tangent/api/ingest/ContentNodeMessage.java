@@ -16,6 +16,7 @@ public record ContentNodeMessage(
 		String kind,
 		String title,
 		String summary,
+		String description,
 		String url,
 		@JsonProperty("media_url") String mediaUrl,
 		String license,

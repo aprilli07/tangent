@@ -15,6 +15,9 @@ class ContentNode(BaseModel):
     kind: Kind
     title: str
     summary: str | None = None
+    # One-line description of what the thing is ("2008 studio album by Taylor Swift"). Wikipedia
+    # has one for most articles; trail scoring reads the category from it.
+    description: str | None = None
     url: HttpUrl
     media_url: HttpUrl | None = None
     license: str | None = None

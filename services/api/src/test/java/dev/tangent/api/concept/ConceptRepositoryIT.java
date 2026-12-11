@@ -103,4 +103,24 @@ class ConceptRepositoryIT {
 		assertThatThrownBy(() -> controller.similar(987_654_321L, 5)).isInstanceOf(ResponseStatusException.class)
 			.hasMessageContaining("404");
 	}
+
+	@Test
+	void featuresDecodeVectorsAndCategoriesForTrailScoring() {
+		long album = embedded("Features Album", null, vec(3, 4, 0.25));
+		jdbc.update("UPDATE concepts SET category = 'album' WHERE id = ?", album);
+		long bare = concept("Features Bare", null, 1, 1, 1);
+
+		var features = repo.features(java.util.List.of(album, bare, 987_654_322L));
+
+		assertThat(features).containsOnlyKeys(album, bare); // unknown ids are left out
+		var f = features.get(album);
+		assertThat(f.category()).isEqualTo("album");
+		assertThat(f.vector()).hasSize(384);
+		// [0.75 on axis 3, 0.25 on axis 4] normalized to unit length
+		double norm = Math.hypot(0.75, 0.25);
+		assertThat((double) f.vector()[3]).isCloseTo(0.75 / norm, org.assertj.core.data.Offset.offset(1e-3));
+		assertThat((double) f.vector()[4]).isCloseTo(0.25 / norm, org.assertj.core.data.Offset.offset(1e-3));
+		assertThat(features.get(bare).vector()).isNull();
+		assertThat(features.get(bare).category()).isNull();
+	}
 }

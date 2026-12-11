@@ -33,7 +33,7 @@ make up                           # Postgres :5432, Redis :6379, Redpanda :19092
 make topics
 make clickstream                  # ~450 MB download, builds concepts.parquet + edges.parquet
 cd pipelines/offline && uv run python build_clickstream_graph.py --input data/clickstream-enwiki-*.tsv.gz --top-concepts 200000 --load
-make hygiene                      # after loading: hide lists/dates/summary-less pages, flag bot traffic (re-run any time)
+make hygiene                      # after loading + backfill: hide lists/dates/summary-less pages, flag bot traffic, read categories (re-run any time)
 make embed                        # summary embeddings for /api/concepts/{id}/similar (installs PyTorch on first run)
 make api                          # http://localhost:8080 (Flyway creates the schema on first start)
 make web                          # app in your browser at http://localhost:8081
@@ -45,8 +45,14 @@ Try it:
 ```bash
 curl -s localhost:8080/api/concepts/search?q=silk | jq
 curl -s -X POST localhost:8080/api/trails/generate -H 'Content-Type: application/json' \
-  -d '{"seedTitle":"Silk Road","length":6}' | jq '.steps[].title'
+  -d '{"seedTitle":"Silk Road","length":6}' | jq '.steps[].title, .breakdown'
+make eval-trails   # 50 fixed seeds: how often trails drift off topic or repeat themselves
 ```
+
+Trails are scored on clicks people actually make between articles, plus three terms from the
+summary embeddings and Wikipedia's short descriptions: a cost for steps that drift from the
+trail's subject, a cost for repeating the same kind of thing (album → album → album), and a bonus
+for ending somewhere surprising. Weights live under `tangent.trails.scoring` in `application.yml`.
 
 Summaries reach cards through Kafka: the Wikipedia connector publishes to `raw.content.wikipedia`,
 and the API's `SummaryLoader` upserts summary, thumbnail and Wikidata ID onto the matching concept
@@ -56,6 +62,7 @@ been fetched yet show "Summary not fetched yet" until the bulk backfill (PLAN ta
 ```bash
 make ingest-wiki   # or: cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" …
 make backfill      # all concepts, 20 per request, ~50 min for 200K; Ctrl-C and re-run to resume
+make backfill-descriptions   # short descriptions for concepts fetched before they were stored, then `make hygiene`
 ```
 
 On a phone, `localhost` means the phone: start Expo with

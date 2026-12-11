@@ -1,16 +1,21 @@
 package dev.tangent.api.concept;
 
+import java.nio.ByteBuffer;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import dev.tangent.api.trail.ConceptGraph;
+import dev.tangent.api.trail.ConceptFeatures;
 import dev.tangent.api.trail.Edge;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-public class ConceptRepository implements ConceptGraph {
+public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 
 	private final JdbcTemplate jdbc;
 
@@ -104,5 +109,48 @@ public class ConceptRepository implements ConceptGraph {
 				ORDER BY w DESC
 				LIMIT ?
 				""", (rs, i) -> new Edge(rs.getLong("dst_id"), rs.getDouble("w")), conceptId, limit);
+	}
+
+	/**
+	 * Embeddings (as unit-length float arrays) and categories, for scoring trails in memory. Vectors
+	 * come over in pgvector's binary form: JDBC sends a {@code real[]} as text, and parsing ~1,000
+	 * x 384 floats per trail made scoring 7x slower than the search itself.
+	 */
+	@Override
+	public Map<Long, Features> features(Collection<Long> ids) {
+		Map<Long, Features> out = new HashMap<>();
+		if (ids.isEmpty()) {
+			return out;
+		}
+		jdbc.query("SELECT id, vector_send(embedding::vector) AS v, category FROM concepts WHERE id = ANY(?)", rs -> {
+			byte[] bytes = rs.getBytes("v");
+			out.put(rs.getLong("id"), new Features(bytes == null ? null : normalize(decodeVector(bytes)),
+					rs.getString("category")));
+		}, (Object) ids.toArray(Long[]::new));
+		return out;
+	}
+
+	/** pgvector binary format: int16 dimensions, int16 unused, then big-endian float4s. */
+	static float[] decodeVector(byte[] bytes) {
+		ByteBuffer buf = ByteBuffer.wrap(bytes);
+		int dims = buf.getShort();
+		buf.getShort();
+		float[] v = new float[dims];
+		buf.asFloatBuffer().get(v);
+		return v;
+	}
+
+	private static float[] normalize(float[] v) {
+		double norm = 0;
+		for (float x : v) {
+			norm += x * x;
+		}
+		norm = Math.sqrt(norm);
+		if (norm > 0) {
+			for (int i = 0; i < v.length; i++) {
+				v[i] = (float) (v[i] / norm);
+			}
+		}
+		return v;
 	}
 }
