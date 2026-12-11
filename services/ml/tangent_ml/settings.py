@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://tangent:tangent@localhost:5432/tangent"
     # Concurrent OpenRouter calls; a trail prefetches up to 6 bridges at once.
     llm_max_concurrency: int = 8
+    # Judge each new bridge before storing it (task 1.9): ~$0.8 per 1K bridges instead of ~$0.05,
+    # in the background like generation. Off stores the generator's text unchecked.
+    judge_bridges: bool = True
 
 
 settings = Settings()

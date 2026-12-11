@@ -62,6 +62,18 @@ make ml                                        # ML service on :8000 (reads OPEN
 curl -s localhost:8000/bridges/stats | jq      # bridges written, cost per 1K, LLM latency
 ```
 
+Before a new bridge is stored, a second model (`openai/gpt-5-mini`) checks every claim in it against
+the two summaries. A bridge that fails is rewritten once; if that fails too the pair gets no bridge.
+`JUDGE_BRIDGES=false` turns this off. The faithfulness eval (task 1.9) lives in
+[evals/bridges](evals/bridges/results-1.9.md):
+
+```bash
+cd services/ml
+uv run python -m tangent_ml.eval_bridges judge          # judge bridges not judged yet
+uv run python -m tangent_ml.eval_bridges compare 100    # current prompt vs v1 on 100 pairs
+uv run python -m tangent_ml.eval_bridges regenerate     # rewrite judge failures, hide what still fails
+```
+
 Trails are served from an in-memory snapshot of the graph (top 30 links per concept in CSR arrays)
 and the scorer's embeddings and categories, loaded in the background ~20 s after startup (~190 MB).
 Until it's ready, and with `tangent.trails.in-memory: false`, the same trails come from Postgres.
