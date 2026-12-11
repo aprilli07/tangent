@@ -10,6 +10,7 @@ import java.util.Optional;
 import dev.tangent.api.trail.ConceptGraph;
 import dev.tangent.api.trail.ConceptFeatures;
 import dev.tangent.api.trail.Edge;
+import dev.tangent.api.trail.VectorMath;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -106,7 +107,7 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 				JOIN concepts c ON c.id = e.dst_id AND c.excluded_reason IS NULL
 				WHERE e.src_id = ?
 				GROUP BY e.dst_id
-				ORDER BY w DESC
+				ORDER BY w DESC, e.dst_id
 				LIMIT ?
 				""", (rs, i) -> new Edge(rs.getLong("dst_id"), rs.getDouble("w")), conceptId, limit);
 	}
@@ -124,7 +125,7 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 		}
 		jdbc.query("SELECT id, vector_send(embedding::vector) AS v, category FROM concepts WHERE id = ANY(?)", rs -> {
 			byte[] bytes = rs.getBytes("v");
-			out.put(rs.getLong("id"), new Features(bytes == null ? null : normalize(decodeVector(bytes)),
+			out.put(rs.getLong("id"), new Features(bytes == null ? null : VectorMath.normalizeInPlace(decodeVector(bytes)),
 					rs.getString("category")));
 		}, (Object) ids.toArray(Long[]::new));
 		return out;
@@ -137,20 +138,6 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 		buf.getShort();
 		float[] v = new float[dims];
 		buf.asFloatBuffer().get(v);
-		return v;
-	}
-
-	private static float[] normalize(float[] v) {
-		double norm = 0;
-		for (float x : v) {
-			norm += x * x;
-		}
-		norm = Math.sqrt(norm);
-		if (norm > 0) {
-			for (int i = 0; i < v.length; i++) {
-				v[i] = (float) (v[i] / norm);
-			}
-		}
 		return v;
 	}
 }

@@ -47,6 +47,7 @@ tangent:
     summary:
       enabled: true
   trails:
+    in-memory: true       # snapshot of graph + features in RAM (~190 MB); Postgres serves while it loads
     beam-width: 6
     max-neighbors: 30
     scoring:              # see TrailScoring; tuned on the seeds in pipelines/offline/eval_trails.py
