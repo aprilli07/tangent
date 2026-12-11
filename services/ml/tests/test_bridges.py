@@ -37,9 +37,9 @@ class MemoryStore:
     async def concepts(self, ids):
         return {i: self.concepts_by_id[i] for i in ids if i in self.concepts_by_id}
 
-    async def save(self, src_id, dst_id, text, citations, model, completion):
+    async def save(self, src_id, dst_id, text, citations, model, completion, check=None):
         self.rows.setdefault((src_id, dst_id), {"text": text, "model": model, "citations": citations,
-                                                "cost": completion.cost_usd})
+                                                "cost": completion.cost_usd, "check": check})
 
     async def stats(self):
         return {"bridges": len(self.rows)}
@@ -214,3 +214,52 @@ def test_endpoints_map_errors_to_status_codes():
         assert client.get("/bridges/1/98").status_code == 503
         resp = client.post("/bridges/prefetch", json={"pairs": [{"src_id": 1, "dst_id": 2}]})
         assert resp.status_code == 202 and resp.json() == {"scheduled": 1}
+
+
+class FakeVerdict:
+    def __init__(self, faithful):
+        self.faithful = faithful
+        self.unsupported_claims = [] if faithful else ["made up"]
+        self.cost_usd = Decimal("0.001")
+
+    def notes(self):
+        return {"unsupported_claims": self.unsupported_claims, "explains_link": True}
+
+
+def gated(texts, verdicts):
+    """A service whose LLM replies `texts` in turn and whose judge answers `verdicts` in turn."""
+    texts, verdicts = iter(texts), iter(verdicts)
+    store = MemoryStore(CONCEPTS)
+
+    async def checker(src, dst, text):
+        return FakeVerdict(next(verdicts))
+
+    service = b.BridgeService(store, llm(lambda r: httpx.Response(200, json=reply(next(texts)))), checker, "judge/m")
+    return service, store
+
+
+def test_gate_keeps_a_bridge_that_passes():
+    service, store = gated(["Traders rested there."], [True])
+    assert run(service.get(1, 2)).text == "Traders rested there."
+    check = store.rows[(1, 2)]["check"]
+    assert check.faithful and check.model == "judge/m" and check.notes["rejected"] == []
+
+
+def test_gate_rewrites_a_failing_bridge_and_sums_costs():
+    service, store = gated(["Founded in 1066.", "Traders rested there."], [False, True])
+    assert run(service.get(1, 2)).text == "Traders rested there."
+    row = store.rows[(1, 2)]
+    assert row["cost"] == Decimal("0.000152") and row["check"].cost_usd == Decimal("0.002")
+    assert row["check"].notes["rejected"][0]["text"] == "Founded in 1066."
+
+
+def test_gate_stores_none_when_no_attempt_passes():
+    service, store = gated(["Founded in 1066.", "Built by Romans."], [False, False])
+    bridge = run(service.get(1, 2))
+    assert bridge.text is None and bridge.status == "none"
+    assert not store.rows[(1, 2)]["check"].faithful and len(store.rows[(1, 2)]["check"].notes["rejected"]) == 2
+
+
+def test_gate_does_not_judge_no_connection():
+    service, store = gated(["NO_CONNECTION"], [])
+    assert run(service.get(1, 2)).status == "none" and store.rows[(1, 2)]["check"] is None

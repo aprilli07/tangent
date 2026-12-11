@@ -7,6 +7,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
 from .bridges import BridgeService, LlmUnavailable, OpenRouter, PostgresBridgeStore, UnknownConcept
+from .judge import JUDGE_MODEL, make_checker
 from .settings import settings
 
 
@@ -16,7 +17,8 @@ async def lifespan(app: FastAPI):
     app.state.pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=10, open=False)
     await app.state.pool.open(wait=False)
     llm = OpenRouter(app.state.http, settings.openrouter_api_key, settings.llm_model, settings.llm_max_concurrency)
-    app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm)
+    checker = make_checker(llm) if settings.judge_bridges else None
+    app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm, checker, JUDGE_MODEL)
     yield
     await app.state.pool.close()
     await app.state.http.aclose()

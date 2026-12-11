@@ -12,9 +12,10 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 from psycopg_pool import AsyncConnectionPool
@@ -25,14 +26,23 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 # Bump when the prompt changes: rows keep the version they were written with, so the eval (1.9)
 # can compare versions and stale bridges can be regenerated selectively.
-PROMPT_VERSION = "v1"
-MAX_WORDS = 45
+PROMPT_VERSION = "v2"
+MAX_WORDS = 40
 
+# v1 bridges were usually right but often padded with a second fact unrelated to the link
+# (Moon -> Earth: "Earth's liquid outer core generates a magnetosphere"), addressed the reader
+# ("you might find ... interesting") and never once answered NO_CONNECTION (0 of 465). v2 asks
+# for the link itself, plainly, and makes declining a normal outcome.
 SYSTEM_PROMPT = (
-    f"You write one or two sentences (max {MAX_WORDS} words) explaining why a curious reader who just "
-    "read about concept A would find concept B interesting next. Use ONLY facts stated in the two "
-    "source passages. If the passages do not support a real connection, reply exactly: NO_CONNECTION. "
-    "No hype, no questions, no emojis."
+    f"Concept B comes right after concept A in a reading trail. In one or two plain sentences (at most "
+    f"{MAX_WORDS} words), say how B is connected to A.\n"
+    "Rules:\n"
+    "- Use only facts stated in the two passages. No outside knowledge: no names, dates, numbers or "
+    "claims that are not in them.\n"
+    "- Every sentence must be about the link between A and B. Do not add other facts about either one.\n"
+    "- Write in the third person. Do not address the reader, ask questions, or use hype.\n"
+    "- If the passages do not show a specific link between A and B, reply exactly: NO_CONNECTION. "
+    "That is a normal answer, not a failure."
 )
 
 
@@ -102,6 +112,12 @@ def wikipedia_url(title: str) -> str:
     return "https://en.wikipedia.org/wiki/" + title.replace(" ", "_")
 
 
+def _body(model: str, messages: list[dict[str, str]], params: dict | None) -> dict:
+    body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 160, **(params or {})}
+    body["usage"] = {"include": True}  # adds the request's cost to `usage`
+    return {k: v for k, v in body.items() if v is not None}  # a None override drops the default
+
+
 class OpenRouter:
     """Chat completions via OpenRouter, with the request's token usage and cost."""
 
@@ -111,7 +127,9 @@ class OpenRouter:
         self.model = model
         self._slots = asyncio.Semaphore(max_concurrency)
 
-    async def complete(self, messages: list[dict[str, str]]) -> Completion:
+    async def complete(self, messages: list[dict[str, str]], params: dict | None = None,
+                       timeout: float = 30) -> Completion:
+        """`params` override the request body (model, max_tokens, response_format, reasoning...)."""
         if not self.api_key:
             raise LlmUnavailable("OPENROUTER_API_KEY is not set (add a Tangent-only key to .env)")
         async with self._slots:
@@ -120,14 +138,8 @@ class OpenRouter:
                 resp = await self.client.post(
                     OPENROUTER_URL,
                     headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={
-                        "model": self.model,
-                        "messages": messages,
-                        "temperature": 0.3,
-                        "max_tokens": 160,
-                        "usage": {"include": True},  # adds the request's cost to `usage`
-                    },
-                    timeout=30,
+                    json=_body(self.model, messages, params),
+                    timeout=timeout,
                 )
                 if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
                     await asyncio.sleep(2**attempt)
@@ -150,20 +162,44 @@ class OpenRouter:
         )
 
 
+async def write_bridge(llm: OpenRouter, src: ConceptText, dst: ConceptText) -> tuple[str | None, Completion]:
+    """One generation with the current prompt; None text means NO_CONNECTION."""
+    completion = await llm.complete(build_messages(src, dst))
+    return clean(completion.text), completion
+
+
+@dataclass(frozen=True)
+class Check:
+    """What the faithfulness judge (judge.py) said about the stored text, summed over attempts."""
+    faithful: bool
+    model: str
+    notes: dict
+    cost_usd: Decimal | None
+
+
+# (A, B, bridge text) -> verdict with .faithful, .notes() and .cost_usd; see judge.make_checker
+Checker = Callable[[ConceptText, ConceptText, str], Awaitable[Any]]
+
+
 class BridgeStore(Protocol):
     async def cached(self, src_id: int, dst_id: int) -> Bridge | None: ...
     async def concepts(self, ids: list[int]) -> dict[int, ConceptText]: ...
     async def save(self, src_id: int, dst_id: int, text: str | None, citations: list[dict], model: str,
-                   completion: Completion) -> None: ...
+                   completion: Completion, check: Check | None = None) -> None: ...
     async def stats(self) -> dict: ...
 
 
 class BridgeService:
     """Cache-first bridge lookup. Concurrent requests for the same pair share one LLM call."""
 
-    def __init__(self, store: BridgeStore, llm: OpenRouter):
+    def __init__(self, store: BridgeStore, llm: OpenRouter, checker: Checker | None = None,
+                 checker_model: str = "", attempts: int = 2):
+        """With a checker, a bridge is stored only if it passes: up to `attempts` writes, else none."""
         self.store = store
         self.llm = llm
+        self.checker = checker
+        self.checker_model = checker_model
+        self.attempts = attempts
         self._in_flight: dict[tuple[int, int], asyncio.Task[Bridge]] = {}
 
     async def get(self, src_id: int, dst_id: int) -> Bridge:
@@ -205,14 +241,38 @@ class BridgeService:
         if missing:
             raise UnknownConcept(f"No usable concept with a summary: {missing}")
         src, dst = found[src_id], found[dst_id]
-        completion = await self.llm.complete(build_messages(src, dst))
-        text = clean(completion.text)
+        text, completion, check = await self._write_checked(src, dst)
         citations = [{"title": c.title, "url": c.url} for c in (src, dst)]
-        await self.store.save(src_id, dst_id, text, citations, self.llm.model, completion)
+        await self.store.save(src_id, dst_id, text, citations, self.llm.model, completion, check)
         return Bridge(src_id, dst_id, text, self.llm.model, cached=False)
+
+    async def _write_checked(self, src: ConceptText, dst: ConceptText) -> tuple[str | None, Completion, Check | None]:
+        text, completion = await write_bridge(self.llm, src, dst)
+        if self.checker is None or text is None:
+            return text, completion, None
+        gen_cost, judge_cost, rejected = completion.cost_usd, Decimal(0), []
+        for attempt in range(self.attempts):
+            if attempt:
+                text, completion = await write_bridge(self.llm, src, dst)
+                gen_cost = _add(gen_cost, completion.cost_usd)
+                if text is None:
+                    return None, replace(completion, cost_usd=gen_cost), None
+            verdict = await self.checker(src, dst, text)
+            judge_cost = _add(judge_cost, verdict.cost_usd)
+            if verdict.faithful:
+                notes = {**verdict.notes(), "rejected": rejected}
+                return text, replace(completion, cost_usd=gen_cost), Check(True, self.checker_model, notes, judge_cost)
+            rejected.append({"text": text, "unsupported_claims": verdict.unsupported_claims})
+        # nothing passed: store no bridge (shown as none) rather than an unsupported one
+        notes = {"unsupported_claims": [], "rejected": rejected}
+        return None, replace(completion, cost_usd=gen_cost), Check(False, self.checker_model, notes, judge_cost)
 
     async def stats(self) -> dict:
         return await self.store.stats()
+
+
+def _add(a: Decimal | None, b: Decimal | None) -> Decimal | None:
+    return None if a is None and b is None else (a or Decimal(0)) + (b or Decimal(0))
 
 
 class PostgresBridgeStore:
@@ -240,18 +300,24 @@ class PostgresBridgeStore:
             ).fetchall()
         return {r[0]: ConceptText(r[1], r[2], wikipedia_url(r[1])) for r in rows}
 
-    async def save(self, src_id, dst_id, text, citations, model, completion) -> None:
+    async def save(self, src_id, dst_id, text, citations, model, completion, check=None) -> None:
         async with self.pool.connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO bridges (src_concept_id, dst_concept_id, text, citations, model, prompt_version,
-                                     prompt_tokens, completion_tokens, cost_usd, latency_ms)
-                VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s)
+                                     prompt_tokens, completion_tokens, cost_usd, latency_ms,
+                                     faithfulness, judge_model, judge_notes, judge_cost_usd, judged_at)
+                VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s::jsonb, %s, CASE WHEN %s THEN now() END)
                 ON CONFLICT (src_concept_id, dst_concept_id) DO NOTHING
                 """,
                 (src_id, dst_id, text, json.dumps(citations), model, PROMPT_VERSION,
                  completion.prompt_tokens, completion.completion_tokens, completion.cost_usd,
-                 completion.latency_ms),
+                 completion.latency_ms,
+                 # faithfulness describes the stored text; a rejected pair stores none, so it stays NULL
+                 (1.0 if check.faithful else None) if check else None,
+                 check.model if check else None, json.dumps(check.notes) if check else None,
+                 check.cost_usd if check else None, check is not None),
             )
 
     async def stats(self) -> dict:
@@ -261,17 +327,23 @@ class PostgresBridgeStore:
                     """
                     SELECT count(*), count(text), sum(cost_usd), avg(prompt_tokens), avg(completion_tokens),
                            percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),
-                           percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)
+                           percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),
+                           sum(judge_cost_usd), count(*) FILTER (WHERE faithfulness = 1),
+                           count(*) FILTER (WHERE text IS NOT NULL AND faithfulness IS DISTINCT FROM 1)
                     FROM bridges WHERE prompt_version IS NOT NULL
                     """
                 )
             ).fetchone()
-        n, with_text, cost, p_tok, c_tok, p50, p95 = row
+        n, with_text, cost, p_tok, c_tok, p50, p95, judge_cost, passed, unchecked = row
         return {
             "bridges": n,
-            "no_connection": n - with_text,
+            "none": n - with_text,  # NO_CONNECTION, or no attempt passed the judge
+            "shown_judge_passed": passed,
+            "shown_unchecked": unchecked,
             "total_cost_usd": float(cost or 0),
             "cost_per_1k_usd": round(float(cost) / n * 1000, 4) if n and cost else None,
+            "judge_cost_usd": float(judge_cost or 0),
+            "judge_cost_per_1k_usd": round(float(judge_cost) / n * 1000, 4) if n and judge_cost else None,
             "avg_prompt_tokens": round(float(p_tok), 1) if p_tok else None,
             "avg_completion_tokens": round(float(c_tok), 1) if c_tok else None,
             "latency_ms_p50": p50,
