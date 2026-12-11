@@ -50,6 +50,18 @@ make eval-trails   # 50 fixed seeds: how often trails drift off topic or repeat 
 make loadtest      # k6: 20 trails/s for 60 s; p95 must stay under 50 ms
 ```
 
+Each card after the first explains why it follows from the one before ("bridge" text). The ML
+service writes it with an LLM via OpenRouter from the two Wikipedia summaries, once per pair, and
+caches it in `bridges` with its token counts and cost. Trails never wait for it: the API returns
+cached bridges and asks the ML service to generate the rest in the background, and a card whose
+bridge is still `pending` fetches it from `GET /api/bridges?src=&dst=`. Without `OPENROUTER_API_KEY`
+(or with the ML service down) cards just show no bridge.
+
+```bash
+make ml                                        # ML service on :8000 (reads OPENROUTER_API_KEY from .env)
+curl -s localhost:8000/bridges/stats | jq      # bridges written, cost per 1K, LLM latency
+```
+
 Trails are served from an in-memory snapshot of the graph (top 30 links per concept in CSR arrays)
 and the scorer's embeddings and categories, loaded in the background ~20 s after startup (~190 MB).
 Until it's ready, and with `tangent.trails.in-memory: false`, the same trails come from Postgres.

@@ -110,7 +110,12 @@ export default function App() {
                 style={{ flexGrow: 0 }}
                 renderItem={({ item, index: i }) => (
                   <View style={{ width, paddingTop: 16 }}>
-                    <TrailCard concept={item} from={trail.steps[i - 1]} width={width} />
+                    <TrailCard
+                      concept={item}
+                      from={trail.steps[i - 1]}
+                      bridge={i > 0 ? trail.bridges?.[i - 1] : undefined}
+                      width={width}
+                    />
                   </View>
                 )}
               />

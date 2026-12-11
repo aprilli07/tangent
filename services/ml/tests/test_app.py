@@ -14,5 +14,6 @@ def test_bridge_prompt_contains_both_sources():
     b = ConceptText("Caravanserai", "A roadside inn...", "https://en.wikipedia.org/wiki/Caravanserai")
     messages = build_messages(a, b)
     assert messages[0]["role"] == "system"
+    assert "45 words" in messages[0]["content"]
     assert "NO_CONNECTION" in messages[0]["content"]
     assert "Silk Road" in messages[1]["content"] and "Caravanserai" in messages[1]["content"]

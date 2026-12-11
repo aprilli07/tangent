@@ -3,16 +3,22 @@ from functools import lru_cache
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
-from .bridges import ConceptText, generate_bridge
+from .bridges import BridgeService, LlmUnavailable, OpenRouter, PostgresBridgeStore, UnknownConcept
 from .settings import settings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.http = httpx.AsyncClient()
+    app.state.pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=10, open=False)
+    await app.state.pool.open(wait=False)
+    llm = OpenRouter(app.state.http, settings.openrouter_api_key, settings.llm_model, settings.llm_max_concurrency)
+    app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm)
     yield
+    await app.state.pool.close()
     await app.state.http.aclose()
 
 
@@ -43,15 +49,46 @@ def embed(req: EmbedRequest) -> dict[str, list[list[float]]]:
     return {"vectors": vectors.tolist()}
 
 
-class BridgeRequest(BaseModel):
-    src: ConceptText
-    dst: ConceptText
+class BridgeOut(BaseModel):
+    src_id: int
+    dst_id: int
+    status: str  # ready | none (the summaries don't support a connection)
+    text: str | None
+    model: str
+    cached: bool
 
 
-@app.post("/bridges")
-async def bridge(req: BridgeRequest) -> dict[str, str | None]:
+@app.get("/bridges/{src_id}/{dst_id}")
+async def bridge(src_id: int, dst_id: int) -> BridgeOut:
+    """The bridge from src to dst: from the cache, or generated now (one LLM call, ~1 s)."""
     try:
-        text = await generate_bridge(req.src, req.dst, app.state.http)
-    except RuntimeError as e:
+        b = await app.state.bridges.get(src_id, dst_id)
+    except UnknownConcept as e:
+        raise HTTPException(404, str(e)) from e
+    except LlmUnavailable as e:
         raise HTTPException(503, str(e)) from e
-    return {"text": text, "model": settings.llm_model}
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Bridge generation failed: {e}") from e
+    return BridgeOut(src_id=b.src_id, dst_id=b.dst_id, status=b.status, text=b.text, model=b.model,
+                     cached=b.cached)
+
+
+class Pair(BaseModel):
+    src_id: int
+    dst_id: int
+
+
+class PrefetchRequest(BaseModel):
+    pairs: list[Pair] = Field(min_length=1, max_length=50)
+
+
+@app.post("/bridges/prefetch", status_code=202)
+async def prefetch(req: PrefetchRequest) -> dict[str, int]:
+    """Starts generating bridges in the background and returns at once (the API calls this per trail)."""
+    return {"scheduled": app.state.bridges.prefetch([(p.src_id, p.dst_id) for p in req.pairs])}
+
+
+@app.get("/bridges/stats")
+async def bridge_stats() -> dict:
+    """Cost per 1K bridges, token averages and LLM latency over every generated bridge."""
+    return await app.state.bridges.stats()

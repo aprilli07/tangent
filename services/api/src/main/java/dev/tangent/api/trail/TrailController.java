@@ -3,6 +3,9 @@ package dev.tangent.api.trail;
 import java.util.List;
 import java.util.Map;
 
+import dev.tangent.api.bridge.Bridge;
+import dev.tangent.api.bridge.BridgeRepository;
+import dev.tangent.api.bridge.MlBridgeClient;
 import dev.tangent.api.concept.Concept;
 import dev.tangent.api.concept.ConceptRepository;
 import dev.tangent.api.concept.GraphSnapshotLoader;
@@ -25,11 +28,16 @@ public class TrailController {
 	private final ConceptRepository concepts;
 	private final GraphSnapshotLoader snapshots;
 	private final TangentProperties.Trails settings;
+	private final BridgeRepository bridges;
+	private final MlBridgeClient ml;
 
-	public TrailController(ConceptRepository concepts, GraphSnapshotLoader snapshots, TangentProperties props) {
+	public TrailController(ConceptRepository concepts, GraphSnapshotLoader snapshots, TangentProperties props,
+			BridgeRepository bridges, MlBridgeClient ml) {
 		this.concepts = concepts;
 		this.snapshots = snapshots;
 		this.settings = props.trails();
+		this.bridges = bridges;
+		this.ml = ml;
 	}
 
 	/** The in-memory snapshot when it's loaded, otherwise Postgres; both give identical trails. */
@@ -43,7 +51,12 @@ public class TrailController {
 	public record GenerateRequest(@NotBlank String seedTitle, @Min(2) @Max(10) int length) {
 	}
 
-	public record TrailResponse(List<Concept> steps, double score, TrailFinder.Breakdown breakdown) {
+	/**
+	 * @param bridges one per hop: {@code bridges[i]} explains {@code steps[i] → steps[i + 1]}. Uncached
+	 *        ones are {@code pending} and already being generated; fetch them from /api/bridges.
+	 */
+	public record TrailResponse(List<Concept> steps, double score, TrailFinder.Breakdown breakdown,
+			List<Bridge> bridges) {
 	}
 
 	/**
@@ -61,6 +74,8 @@ public class TrailController {
 					"Not enough outgoing links from " + seed.title() + " to build a trail");
 		}
 		var top = best.getFirst();
-		return new TrailResponse(concepts.findAllById(top.path()), top.score(), top.breakdown());
+		List<Bridge> hops = bridges.forPath(top.path());
+		ml.prefetch(hops.stream().filter(b -> "pending".equals(b.status())).toList());
+		return new TrailResponse(concepts.findAllById(top.path()), top.score(), top.breakdown(), hops);
 	}
 }

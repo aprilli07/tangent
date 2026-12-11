@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     llm_model: str = "google/gemini-2.5-flash-lite"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     database_url: str = "postgresql://tangent:tangent@localhost:5432/tangent"
+    # Concurrent OpenRouter calls; a trail prefetches up to 6 bridges at once.
+    llm_max_concurrency: int = 8
 
 
 settings = Settings()
