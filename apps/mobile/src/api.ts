@@ -21,7 +21,8 @@ export type Bridge = {
 };
 
 // bridges[i] explains steps[i] -> steps[i + 1].
-export type Trail = { steps: Concept[]; score: number; bridges: Bridge[] };
+// `id` reopens the same trail: getTrail(id), and /trail/<id> in the app.
+export type Trail = { id: string; seed: string; steps: Concept[]; score: number; bridges: Bridge[] };
 
 export type EventType =
   'card_view' | 'know_it' | 'go_deeper' | 'branch' | 'save' | 'skip' | 'share' | 'trail_complete';
@@ -36,6 +37,13 @@ export async function generateTrail(seedTitle: string, length = 6): Promise<Trai
     const body = await res.json().catch(() => null);
     throw new Error(body?.detail ?? `Trail request failed (${res.status})`);
   }
+  return res.json();
+}
+
+export async function getTrail(id: string): Promise<Trail> {
+  const res = await fetch(`${API_URL}/api/trails/${encodeURIComponent(id)}`);
+  if (res.status === 404 || res.status === 400) throw new Error('This trail does not exist.');
+  if (!res.ok) throw new Error(`Trail request failed (${res.status})`);
   return res.json();
 }
 
