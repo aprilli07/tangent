@@ -11,7 +11,17 @@ export type Concept = {
   pageviews30d: number;
 };
 
-export type Trail = { steps: Concept[]; score: number };
+// Why one step leads to the next. `pending` bridges are being generated: fetchBridge() waits for one.
+// `none` means the two summaries don't support a connection, so the card shows no bridge.
+export type Bridge = {
+  srcId: number;
+  dstId: number;
+  status: 'ready' | 'none' | 'pending';
+  text: string | null;
+};
+
+// bridges[i] explains steps[i] -> steps[i + 1].
+export type Trail = { steps: Concept[]; score: number; bridges: Bridge[] };
 
 export type EventType =
   'card_view' | 'know_it' | 'go_deeper' | 'branch' | 'save' | 'skip' | 'share' | 'trail_complete';
@@ -27,6 +37,16 @@ export async function generateTrail(seedTitle: string, length = 6): Promise<Trai
     throw new Error(body?.detail ?? `Trail request failed (${res.status})`);
   }
   return res.json();
+}
+
+// Waits while the bridge is generated (about a second). Null when it can't be had right now.
+export async function fetchBridge(srcId: number, dstId: number): Promise<Bridge | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/bridges?src=${srcId}&dst=${dstId}`);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 // Idempotency key for the events sink. Not cryptographic; swap for expo-crypto's randomUUID later.
