@@ -17,6 +17,11 @@ echo 20 above 0.85, same category 1.5 per step of the run, surprise 2.
 
 ## Acceptance: human ratings
 
+**Passed.** Rater 1 marked 49/50 trails coherent (98%), rater 2 43/50 (86%); the bar is 80% each.
+Not coherent to at least one rater: Jazz, Hip-hop, Moon and Mitochondria (climb to broad pages
+such as Music, Sound, Science), Renaissance (broad eras that backtrack), William Shakespeare
+(weak last jump to Charles I) and Taylor Swift (album to song jump). Notes per trail are in the sheet.
+
 Two people mark each trail in `ratings-1.6.csv` `y` (coherent: you can see why each step follows
 from the one before, and the trail still feels like one journey) or `n`. Pass: at least 80% `y`
 from each rater. Rate the trail, not the topic: a coherent trail about something you find dull is a `y`.
