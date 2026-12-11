@@ -1,6 +1,28 @@
+import { randomUUID } from 'expo-crypto';
+
+import { deviceId } from './store';
+
 // On a phone, localhost is the phone itself: set EXPO_PUBLIC_API_URL to your laptop's LAN IP,
 // e.g. EXPO_PUBLIC_API_URL=http://192.168.1.20:8080 npx expo start
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080';
+
+// What went wrong, worded for the person using the app; `retry` says whether trying again can help.
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly retry: boolean,
+  ) {
+    super(message);
+  }
+}
+
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError("Can't reach Tangent. Check your connection and try again.", true);
+  }
+}
 
 export type Concept = {
   id: number;
@@ -28,22 +50,35 @@ export type EventType =
   'card_view' | 'know_it' | 'go_deeper' | 'branch' | 'save' | 'skip' | 'share' | 'trail_complete';
 
 export async function generateTrail(seedTitle: string, length = 6): Promise<Trail> {
-  const res = await fetch(`${API_URL}/api/trails/generate`, {
+  const res = await call('/api/trails/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ seedTitle, length }),
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.detail ?? `Trail request failed (${res.status})`);
+  if (res.status === 404) {
+    throw new ApiError(`No topic called "${seedTitle}". Pick one of the suggestions as you type.`, false);
   }
+  if (res.status === 422) {
+    throw new ApiError(`"${seedTitle}" doesn't lead anywhere yet. Try a broader topic.`, false);
+  }
+  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
   return res.json();
 }
 
+// Topic titles for the start box. Empty on any failure: suggestions are a convenience.
+export async function searchTopics(q: string, signal?: AbortSignal): Promise<Concept[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/concepts/search?limit=6&q=${encodeURIComponent(q)}`, { signal });
+    return res.ok ? await res.json() : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function getTrail(id: string): Promise<Trail> {
-  const res = await fetch(`${API_URL}/api/trails/${encodeURIComponent(id)}`);
-  if (res.status === 404 || res.status === 400) throw new Error('This trail does not exist.');
-  if (!res.ok) throw new Error(`Trail request failed (${res.status})`);
+  const res = await call(`/api/trails/${encodeURIComponent(id)}`);
+  if (res.status === 404 || res.status === 400) throw new ApiError('This trail does not exist.', false);
+  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
   return res.json();
 }
 
@@ -57,21 +92,24 @@ export async function fetchBridge(srcId: number, dstId: number): Promise<Bridge 
   }
 }
 
-// Idempotency key for the events sink. Not cryptographic; swap for expo-crypto's randomUUID later.
-function uuid(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-  });
-}
-
-// Fire-and-forget: a lost analytics event must never break the reading experience.
-export function track(type: EventType, conceptId?: number, props: Record<string, unknown> = {}) {
+// Fire-and-forget: a lost analytics event must never break the reading experience. userId is the
+// anonymous device id (store.ts), so events from one person group together without an account.
+export function track(type: EventType, conceptId?: number, trailId?: string, props: Record<string, unknown> = {}) {
   fetch(`${API_URL}/api/events`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      events: [{ eventId: uuid(), type, conceptId, occurredAt: new Date().toISOString(), props }],
+      events: [
+        {
+          eventId: randomUUID(),
+          type,
+          userId: deviceId() ?? undefined,
+          trailId,
+          conceptId,
+          occurredAt: new Date().toISOString(),
+          props,
+        },
+      ],
     }),
   }).catch(() => {});
 }

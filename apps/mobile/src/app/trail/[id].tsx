@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getTrail, Trail } from '../../api';
+import { ApiError, getTrail, Trail } from '../../api';
 import { MAX_CONTENT_WIDTH, shared } from '../../layout';
 import { TrailPager } from '../../TrailPager';
 
@@ -11,20 +11,24 @@ import { TrailPager } from '../../TrailPager';
 export default function TrailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const width = Math.min(useWindowDimensions().width, MAX_CONTENT_WIDTH);
-  const [loaded, setLoaded] = useState<{ id: string; trail?: Trail; error?: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; attempt: number; trail?: Trail; error?: ApiError } | null>(
+    null,
+  );
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
     getTrail(id).then(
-      (trail) => live && setLoaded({ id, trail }),
-      (e: unknown) => live && setLoaded({ id, error: e instanceof Error ? e.message : String(e) }),
+      (trail) => live && setLoaded({ id, attempt, trail }),
+      (e: unknown) =>
+        live && setLoaded({ id, attempt, error: e instanceof ApiError ? e : new ApiError(String(e), true) }),
     );
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
-  const current = loaded?.id === id ? loaded : null;
+  const current = loaded?.id === id && loaded.attempt === attempt ? loaded : null;
   return (
     <SafeAreaView style={shared.screen}>
       <View style={[shared.column, { width }]}>
@@ -39,7 +43,15 @@ export default function TrailScreen() {
         {!current && <ActivityIndicator style={{ marginTop: 40 }} />}
         {current?.error && (
           <View>
-            <Text style={shared.error}>{current.error}</Text>
+            <Text style={shared.error}>{current.error.message}</Text>
+            {current.error.retry && (
+              <Pressable
+                style={StyleSheet.flatten([shared.pill, styles.home])}
+                onPress={() => setAttempt((a) => a + 1)}
+              >
+                <Text style={shared.pillText}>Try again</Text>
+              </Pressable>
+            )}
             <Link href="/" asChild>
               <Pressable style={StyleSheet.flatten([shared.pill, styles.home])}>
                 <Text style={shared.pillText}>Start a new trail</Text>

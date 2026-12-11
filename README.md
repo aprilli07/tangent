@@ -104,6 +104,16 @@ one. Every generated trail is saved, so its URL reopens it: `http://localhost:80
 the web, `exp://<LAN-IP>:8081/--/trail/<id>` in Expo Go, and `tangent://trail/<id>` in a build of
 the app. The API side is `GET /api/trails/<id>`.
 
+The start screen suggests topics as you type (`GET /api/concepts/search`: exact title or its
+singular first, then case-insensitive prefixes ranked by Wikipedia link clicks, then fuzzy matches
+for typos). Saved cards and cards marked "Know it" stay on the device (no accounts yet), and every
+event carries an anonymous device id and the trail id. Until the Postgres sink (task 3.3), events
+live only in Redpanda, which `make topics` sets to keep them indefinitely.
+
+```bash
+make trail-stats   # trails started and completed per device
+```
+
 ## Tests
 
 ```bash
