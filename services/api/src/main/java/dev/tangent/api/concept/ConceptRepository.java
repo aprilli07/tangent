@@ -7,6 +7,7 @@ import dev.tangent.api.trail.ConceptGraph;
 import dev.tangent.api.trail.Edge;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class ConceptRepository implements ConceptGraph {
@@ -52,6 +53,36 @@ public class ConceptRepository implements ConceptGraph {
 		return ids.stream()
 			.flatMap(id -> rows.stream().filter(c -> c.id() == id).findFirst().stream())
 			.toList();
+	}
+
+	/**
+	 * The concept's embedding in pgvector text form. Empty if the concept doesn't exist; holds a
+	 * null if it exists but hasn't been embedded yet.
+	 */
+	public Optional<Optional<String>> embeddingOf(long id) {
+		return jdbc.query("SELECT embedding::text AS e FROM concepts WHERE id = ?",
+				(rs, i) -> Optional.ofNullable(rs.getString("e")), id).stream().findFirst();
+	}
+
+	/**
+	 * Nearest usable concepts to an embedding, by cosine distance on the HNSW index. The filter on
+	 * excluded concepts runs during the index scan (pgvector iterative scan), so filtering can't
+	 * leave the result short; relaxed order is then fixed by the outer sort.
+	 */
+	@Transactional(readOnly = true)
+	public List<SimilarConcept> nearest(String embedding, long excludeId, int limit) {
+		jdbc.execute("SET LOCAL hnsw.iterative_scan = relaxed_order");
+		jdbc.execute("SET LOCAL hnsw.ef_search = " + Math.max(40, 2 * limit));
+		return jdbc.query("""
+				SELECT * FROM (
+				    SELECT id, title, summary, thumbnail_url, embedding <=> ?::halfvec AS distance
+				    FROM concepts
+				    WHERE excluded_reason IS NULL AND embedding IS NOT NULL AND id <> ?
+				    ORDER BY embedding <=> ?::halfvec
+				    LIMIT ?
+				) t ORDER BY distance
+				""", (rs, i) -> new SimilarConcept(rs.getLong("id"), rs.getString("title"), rs.getString("summary"),
+				rs.getString("thumbnail_url"), 1 - rs.getDouble("distance")), embedding, excludeId, embedding, limit);
 	}
 
 	/**

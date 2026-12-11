@@ -49,6 +49,7 @@ languages other than English, more than 5 sources.
 5. ~~77 titles kept the clickstream dump's escaping~~ fixed by 1.4: the job unescapes titles and
    renamed the old rows in place (ids kept); 76 of 77 now have summaries.
 6. Drift (1) and echo chambers (2) are unchanged by hygiene: they are scoring problems, so 1.6.
+   1.5 adds what 1.6 needs: an embedding per concept to measure how far each step drifts.
 
 ---
 
@@ -89,7 +90,7 @@ Timeline assumes part-time work around co-op. Each phase ends with something usa
 | 1.2 ✅ | Summary loader | Kafka consumer (Java, Spring Kafka) on `raw.content.wikipedia` → upsert `concepts.summary/qid/thumbnail_url`; idempotent on `source:external_id` | Replaying the topic twice gives identical rows |
 | 1.3 ✅ | Bulk summary backfill | Connector batch mode over the 200K titles with rate limiting + retries; resumable via a checkpoint | ≥ 95% of concepts have a summary. **Result:** 99.86% (199,727), 64% with an image; MediaWiki Action API at 20 titles/request (~10K requests, 5 req/s, ~70 min); stopped and resumed mid-run with no gaps |
 | 1.4 ✅ | Graph hygiene | Drop `List of…`, year/date pages, bot spikes (pageviews/clickstream ratio outliers), redirects; unescape the 77 quoted titles. **Done as flags, not deletes** (`excluded_reason`, `suspected_bot_traffic`; `make hygiene`). Bot traffic is flagged, not hidden: the rule also caught Ansel Adams and Limonene, so the visit count is distrusted while the topic stays | Top-100 concepts look human-curated on inspection |
-| 1.5 | Embeddings | Embed summaries with `bge-small-en-v1.5` (Colab GPU or overnight CPU) → `concepts.embedding` (halfvec) + HNSW index | `/api/concepts/{id}/similar` returns sensible neighbors |
+| 1.5 ✅ | Embeddings | Embed summaries with `bge-small-en-v1.5` (Colab GPU or overnight CPU) → `concepts.embedding` (halfvec) + HNSW index | `/api/concepts/{id}/similar` returns sensible neighbors. **Result:** 193,404 concepts embedded on the M2 GPU (fp16, 122/s, ~27 min; CPU was 20/s), HNSW index 216 MB built in 152 s, queries 11–20 ms through the API (9 ms in Postgres, index scan with filtered iterative search). Spot-checked 12 topics: Octopus, Jazz, Mitochondria, Ramen, Byzantine Empire are spot on; misses are lexical (Bloom filter → Filter bubble, Ansel Adams → Charles Francis Adams Sr.), which 1.6 offsets by combining with click edges |
 | 1.6 | Coherence + variety scoring | Trail score adds: similarity of each step to the trail centroid (anti-drift), penalty for same-category consecutive steps (anti-echo), surprise bonus (start/end distance) | Hand-labeled set of 50 trails: ≥ 80% rated "coherent" by 2 raters |
 | 1.7 | In-memory graph | Load top-30 edges per node into CSR arrays at startup; Postgres stays the source of truth | p95 trail generation < 50 ms (k6) |
 | 1.8 | Bridge text | ML service generates "why this connects" per edge via OpenRouter; cached in `bridges`; API attaches to trail steps | Bridges shown on cards; cost per 1K bridges recorded |

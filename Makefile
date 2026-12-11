@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill clickstream hygiene mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill clickstream hygiene embed mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -35,6 +35,9 @@ clickstream:   ## Download one month of English clickstream and build edges (see
 
 hygiene:       ## Flag lists, dates and summary-less pages (hidden from search/trails) and bot-inflated traffic
 	cd pipelines/offline && uv run python graph_hygiene.py
+
+embed:         ## Embed new or changed summaries with bge-small (resumable; ~25 min for 200K on an M2 GPU)
+	cd pipelines/offline && uv run --group embed python -u embed_concepts.py
 
 mobile:        ## Expo dev server; scan the QR code with Expo Go
 	cd apps/mobile && npx expo start
