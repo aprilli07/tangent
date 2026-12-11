@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill clickstream mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill clickstream hygiene mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -32,6 +32,9 @@ backfill:      ## Fetch summaries for every concept without one (resumable; need
 
 clickstream:   ## Download one month of English clickstream and build edges (see pipelines/offline/README.md)
 	cd pipelines/offline && uv run python build_clickstream_graph.py
+
+hygiene:       ## Flag lists, dates and summary-less pages (hidden from search/trails) and bot-inflated traffic
+	cd pipelines/offline && uv run python graph_hygiene.py
 
 mobile:        ## Expo dev server; scan the QR code with Expo Go
 	cd apps/mobile && npx expo start
