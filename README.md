@@ -99,6 +99,11 @@ make backfill-descriptions   # short descriptions for concepts fetched before th
 On a phone, `localhost` means the phone: start Expo with
 `EXPO_PUBLIC_API_URL=http://<your-laptop-LAN-IP>:8080 npx expo start`.
 
+Screens live in `apps/mobile/src/app/` (Expo Router): `/` starts a trail and `/trail/<id>` shows
+one. Every generated trail is saved, so its URL reopens it: `http://localhost:8081/trail/<id>` on
+the web, `exp://<LAN-IP>:8081/--/trail/<id>` in Expo Go, and `tangent://trail/<id>` in a build of
+the app. The API side is `GET /api/trails/<id>`.
+
 ## Tests
 
 ```bash
