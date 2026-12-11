@@ -38,7 +38,28 @@ is measured on both classes. Score with:
 
     cd services/ml && uv run python -m tangent_ml.eval_bridges agreement ../../evals/bridges/labels-1.9.csv
 
-**Pending:** labels.
+### Results (100 labels, one rater, `labels-1.9-human.csv`)
+
+| | Human says faithful | Judge says faithful |
+|---|---|---|
+| 80 shown bridges (random) | **70 (87.5%)**, target ≥ 90% | 80 (all passed the gate) |
+| 20 v1 texts the gate rewrote away | 14 | 0 |
+
+Judge vs human on all 100: **76% agreement, Cohen's kappa 0.19** (weak). It caught 6 of the 16
+bridges the rater failed, and failed 14 the rater passed.
+
+**Not met yet.** 87.5% of 80 has a 95% interval of roughly 78–94%, so it is not clearly below 90%
+either, but the judge is not good enough to be the gate on its own. Its errors fall into patterns:
+
+- **Missed: the link itself is asserted, not stated.** Each fact is in a summary, but neither says
+  they connect: the nautilus belonging to Mollusca, MSV Duisburg playing in that 3. Liga season,
+  laverbread in a full breakfast, these sagas being the sources for Leif's voyages.
+- **Missed: a hedge dropped.** Legend presented as fact (Ertuğrul serving Rum), "intended to protect"
+  as protecting (Terracotta Army), "may have prompted" as the cause (Judith Quiney).
+- **Over-flagged: filler.** "Learning about X would be interesting / a logical next step" sentences
+  claim nothing checkable. The rater's instructions said to pass them; the judge's prompt fails them.
+  These are all v1 texts; v2 no longer writes them.
+- **Over-flagged: one-step inference.** Cephalopods in Mollusca, gelatin's texture in marshmallows.
 
 ## Cost
 
