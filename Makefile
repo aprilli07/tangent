@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -44,6 +44,9 @@ embed:         ## Embed new or changed summaries with bge-small (resumable; ~25 
 
 eval-trails:   ## Generate trails for 50 fixed seeds and report drift/echo (needs `make api` running)
 	cd pipelines/offline && uv run python eval_trails.py
+
+loadtest:      ## k6 load test of trail generation, 20 trails/s for 60 s (needs `make api`; RATE=100 to push)
+	docker run --rm -i -e API=http://host.docker.internal:8080 -e RATE=$(or $(RATE),20) grafana/k6 run - < loadtest/trails.js
 
 mobile:        ## Expo dev server; scan the QR code with Expo Go
 	cd apps/mobile && npx expo start

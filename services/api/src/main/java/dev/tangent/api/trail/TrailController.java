@@ -5,6 +5,7 @@ import java.util.Map;
 
 import dev.tangent.api.concept.Concept;
 import dev.tangent.api.concept.ConceptRepository;
+import dev.tangent.api.concept.GraphSnapshotLoader;
 import dev.tangent.api.config.TangentProperties;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -22,12 +23,21 @@ import org.springframework.web.server.ResponseStatusException;
 public class TrailController {
 
 	private final ConceptRepository concepts;
-	private final TrailFinder finder;
+	private final GraphSnapshotLoader snapshots;
+	private final TangentProperties.Trails settings;
 
-	public TrailController(ConceptRepository concepts, TangentProperties props) {
+	public TrailController(ConceptRepository concepts, GraphSnapshotLoader snapshots, TangentProperties props) {
 		this.concepts = concepts;
-		var trails = props.trails();
-		this.finder = new TrailFinder(concepts, concepts, trails.scoring(), trails.beamWidth(), trails.maxNeighbors());
+		this.snapshots = snapshots;
+		this.settings = props.trails();
+	}
+
+	/** The in-memory snapshot when it's loaded, otherwise Postgres; both give identical trails. */
+	private TrailFinder finder() {
+		return snapshots.current()
+			.map(g -> new TrailFinder(g, g, settings.scoring(), settings.beamWidth(), settings.maxNeighbors()))
+			.orElseGet(() -> new TrailFinder(concepts, concepts, settings.scoring(), settings.beamWidth(),
+					settings.maxNeighbors()));
 	}
 
 	public record GenerateRequest(@NotBlank String seedTitle, @Min(2) @Max(10) int length) {
@@ -45,7 +55,7 @@ public class TrailController {
 	public TrailResponse generate(@Valid @RequestBody GenerateRequest req) {
 		Concept seed = concepts.findByTitle(req.seedTitle())
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown concept: " + req.seedTitle()));
-		var best = finder.find(seed.id(), req.length(), Map.of(), 0.0);
+		var best = finder().find(seed.id(), req.length(), Map.of(), 0.0);
 		if (best.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
 					"Not enough outgoing links from " + seed.title() + " to build a trail");

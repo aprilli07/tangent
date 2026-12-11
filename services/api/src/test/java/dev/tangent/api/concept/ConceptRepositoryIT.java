@@ -123,4 +123,42 @@ class ConceptRepositoryIT {
 		assertThat(features.get(bare).vector()).isNull();
 		assertThat(features.get(bare).category()).isNull();
 	}
+
+	@Autowired
+	GraphSnapshotLoader snapshots;
+
+	@Test
+	void inMemorySnapshotServesTheSameGraphAndFeaturesAsPostgres() {
+		long a = embedded("Snapshot A", null, vec(10, 11, 0.2));
+		long b = embedded("Snapshot B", null, vec(11, 12, 0.3));
+		long c = embedded("Snapshot C", null, vec(12, 10, 0.1));
+		long hidden = embedded("Snapshot Hidden", "list", vec(10, 12, 0.5));
+		jdbc.update("UPDATE concepts SET category = 'album' WHERE id IN (?, ?)", a, c);
+		edge(a, b, 0.5);
+		edge(a, c, 0.5); // tie: both paths break it by id
+		edge(a, hidden, 0.9);
+		edge(b, c, 1.0);
+		edge(c, a, 1.0);
+
+		var memory = snapshots.reload();
+
+		var ids = jdbc.queryForList("SELECT id FROM concepts WHERE excluded_reason IS NULL", Long.class);
+		for (long id : ids) {
+			assertThat(memory.neighbors(id, 30)).as("neighbors of %d", id).isEqualTo(repo.neighbors(id, 30));
+		}
+		var fromDb = repo.features(ids);
+		var fromMemory = memory.features(ids);
+		assertThat(fromMemory.keySet()).isEqualTo(fromDb.keySet());
+		fromDb.forEach((id, f) -> {
+			assertThat(fromMemory.get(id).category()).isEqualTo(f.category());
+			assertThat(fromMemory.get(id).vector()).as("vector of %d", id).isEqualTo(f.vector());
+		});
+		assertThat(memory.neighbors(hidden, 30)).isEmpty();
+		assertThat(memory.features(java.util.List.of(hidden))).isEmpty();
+
+		var scoring = new dev.tangent.api.trail.TrailScoring(20, 0.7, 0.5, 20, 0.85, 1.5, 2);
+		var viaMemory = new dev.tangent.api.trail.TrailFinder(memory, memory, scoring, 6, 30).find(a, 3, java.util.Map.of(), 0);
+		var viaDb = new dev.tangent.api.trail.TrailFinder(repo, repo, scoring, 6, 30).find(a, 3, java.util.Map.of(), 0);
+		assertThat(viaMemory).isEqualTo(viaDb).isNotEmpty();
+	}
 }
