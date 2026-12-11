@@ -11,6 +11,9 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8"]
+embed = [
+    "sentence-transformers>=3.0",
+]
 
 [tool.uv]
 package = false

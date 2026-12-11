@@ -34,6 +34,7 @@ make topics
 make clickstream                  # ~450 MB download, builds concepts.parquet + edges.parquet
 cd pipelines/offline && uv run python build_clickstream_graph.py --input data/clickstream-enwiki-*.tsv.gz --top-concepts 200000 --load
 make hygiene                      # after loading: hide lists/dates/summary-less pages, flag bot traffic (re-run any time)
+make embed                        # summary embeddings for /api/concepts/{id}/similar (installs PyTorch on first run)
 make api                          # http://localhost:8080 (Flyway creates the schema on first start)
 make web                          # app in your browser at http://localhost:8081
 make mobile                       # or scan the QR code with Expo Go on your phone

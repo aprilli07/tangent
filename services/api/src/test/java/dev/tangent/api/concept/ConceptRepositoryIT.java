@@ -1,6 +1,10 @@
 package dev.tangent.api.concept;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import dev.tangent.api.TestcontainersConfiguration;
 import dev.tangent.api.trail.Edge;
@@ -9,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Excluded concepts (graph hygiene, task 1.4) never reach search results or trails. Requires Docker. */
 @Import(TestcontainersConfiguration.class)
@@ -20,6 +25,22 @@ class ConceptRepositoryIT {
 
 	@Autowired
 	ConceptRepository repo;
+
+	@Autowired
+	ConceptController controller;
+
+	/** A 384-dim vector pointing mostly along axis {@code a}, tilted toward axis {@code b}. */
+	private static String vec(int a, int b, double tilt) {
+		return IntStream.range(0, 384)
+			.mapToObj(i -> i == a ? String.valueOf(1 - tilt) : i == b ? String.valueOf(tilt) : "0")
+			.collect(Collectors.joining(",", "[", "]"));
+	}
+
+	private long embedded(String title, String excludedReason, String vector) {
+		long id = concept(title, excludedReason, 1, 1, 1);
+		jdbc.update("UPDATE concepts SET embedding = ?::halfvec WHERE id = ?", vector, id);
+		return id;
+	}
 
 	private long concept(String title, String excludedReason, long inLink, long outLink, long visits) {
 		return jdbc.queryForObject("""
@@ -56,5 +77,30 @@ class ConceptRepositoryIT {
 			.containsExactly("Zebrafish Alfa", "Zebrafish Beta");
 		assertThat(repo.findByTitle("Zebrafish Gamma")).isEmpty();
 		assertThat(repo.findByTitle("Zebrafish Alfa")).isPresent();
+	}
+
+	@Test
+	void similarReturnsNearestUsableConceptsByMeaning() {
+		long seed = embedded("Similar Seed", null, vec(0, 1, 0.0));
+		long close = embedded("Similar Close", null, vec(0, 1, 0.1));
+		long far = embedded("Similar Far", null, vec(1, 0, 0.0));
+		embedded("Similar Twin But Excluded", "list", vec(0, 1, 0.0));
+		concept("Similar Not Embedded", null, 1, 1, 1);
+
+		var result = controller.similar(seed, 10);
+
+		assertThat(result).extracting(SimilarConcept::id).startsWith(close, far).doesNotContain(seed);
+		assertThat(result).extracting(SimilarConcept::title)
+			.doesNotContain("Similar Twin But Excluded", "Similar Not Embedded");
+		assertThat(result.get(0).similarity()).isGreaterThan(0.95).isGreaterThan(result.get(1).similarity());
+	}
+
+	@Test
+	void similarDistinguishesUnknownFromNotYetEmbedded() {
+		long bare = concept("Similar Bare", null, 1, 1, 1);
+		assertThatThrownBy(() -> controller.similar(bare, 5)).isInstanceOf(ResponseStatusException.class)
+			.hasMessageContaining("409");
+		assertThatThrownBy(() -> controller.similar(987_654_321L, 5)).isInstanceOf(ResponseStatusException.class)
+			.hasMessageContaining("404");
 	}
 }
