@@ -1,5 +1,8 @@
 """Bulk backfill: Wikipedia summaries for every concept that doesn't have one yet.
 
+With `--missing description`, re-fetches concepts that have no short description instead (the
+column arrived after the first backfill). Each mode keeps its own checkpoint.
+
 Walks `concepts` in id order (ids follow popularity, so the most-viewed pages come first),
 fetches 20 articles per request from the MediaWiki Action API and publishes ContentNodes to
 `raw.content.wikipedia`. The API's SummaryLoader writes them to Postgres.
@@ -9,7 +12,7 @@ so a crash or Ctrl-C at any point loses nothing and re-sends at most one page (t
 idempotent, so duplicates are harmless).
 
 Usage:
-    uv run python -m tangent_ingest.backfill [--limit N] [--rps 5] [--restart] [--dry-run]
+    uv run python -m tangent_ingest.backfill [--missing summary|description] [--limit N] [--rps 5] [--restart] [--dry-run]
 """
 
 from __future__ import annotations
@@ -31,7 +34,15 @@ from .wikipedia import DEFAULT_USER_AGENT
 
 API_URL = "https://en.wikipedia.org/w/api.php"
 BATCH = 20  # TextExtracts returns at most 20 intro extracts per request
-STATE_FILE = Path(__file__).resolve().parents[1] / ".state" / "backfill-wikipedia.json"
+STATE_DIR = Path(__file__).resolve().parents[1] / ".state"
+# Which concepts count as pending, per --missing mode. Column names come from this fixed map,
+# never from user input.
+PENDING_COLUMN = {"summary": "summary", "description": "short_description"}
+
+
+def state_file(missing: str) -> Path:
+    # The original summary run keeps its old file name so an interrupted run still resumes.
+    return STATE_DIR / ("backfill-wikipedia.json" if missing == "summary" else f"backfill-wikipedia-{missing}.json")
 MAX_SUMMARY_CHARS = 1500
 
 
@@ -84,13 +95,15 @@ def page_to_node(page: dict) -> ContentNode | None:
     if page.get("missing") or page.get("invalid") or not summary:
         return None
     title = page["title"]
-    qid = (page.get("pageprops") or {}).get("wikibase_item")
+    props = page.get("pageprops") or {}
+    qid = props.get("wikibase_item")
     return ContentNode(
         source="wikipedia",
         external_id=str(page["pageid"]),
         kind="article",
         title=title,
         summary=summary,
+        description=props.get("wikibase-shortdesc"),
         url=page.get("fullurl") or f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}",
         media_url=(page.get("thumbnail") or {}).get("source"),
         license="CC BY-SA 4.0",
@@ -146,7 +159,7 @@ async def fetch_batch(client: httpx.AsyncClient, limiter: RateLimiter, titles: l
         "prop": "extracts|pageimages|pageprops|info",
         "exintro": "1", "explaintext": "1", "exlimit": str(BATCH),
         "piprop": "thumbnail", "pithumbsize": "320", "pilimit": str(BATCH),
-        "ppprop": "wikibase_item", "inprop": "url",
+        "ppprop": "wikibase_item|wikibase-shortdesc", "inprop": "url",
         "titles": "|".join(titles),
     }
     merged: dict = {"query": {"pages": {}, "redirects": [], "normalized": []}}
@@ -192,9 +205,12 @@ class _Retry(Exception):
         self.after = after
 
 
-def pending_concepts(conn, after_id: int, limit: int) -> list[tuple[int, str]]:
+def pending_concepts(conn, after_id: int, limit: int, missing: str = "summary") -> list[tuple[int, str]]:
+    column = PENDING_COLUMN[missing]
+    # Hidden concepts (lists, dates) are skipped when refreshing descriptions: trails never use them.
+    hidden = "" if missing == "summary" else " AND excluded_reason IS NULL"
     return conn.execute(
-        "SELECT id, title FROM concepts WHERE summary IS NULL AND id > %s ORDER BY id LIMIT %s",
+        f"SELECT id, title FROM concepts WHERE {column} IS NULL{hidden} AND id > %s ORDER BY id LIMIT %s",
         (after_id, limit),
     ).fetchall()
 
@@ -202,7 +218,8 @@ def pending_concepts(conn, after_id: int, limit: int) -> list[tuple[int, str]]:
 async def run(args) -> None:
     import psycopg
 
-    state = Checkpoint() if args.restart else Checkpoint.load(STATE_FILE)
+    state_path = state_file(args.missing)
+    state = Checkpoint() if args.restart else Checkpoint.load(state_path)
     producer = None
     if not args.dry_run:
         from .kafka import ContentProducer
@@ -220,7 +237,7 @@ async def run(args) -> None:
         with psycopg.connect(dsn, autocommit=True) as conn:
             while args.limit is None or done_this_run < args.limit:
                 page_size = args.page if args.limit is None else min(args.page, args.limit - done_this_run)
-                rows = pending_concepts(conn, state.last_id, page_size)
+                rows = pending_concepts(conn, state.last_id, page_size, args.missing)
                 if not rows:
                     break
                 titles = [t for _, t in rows]
@@ -250,7 +267,7 @@ async def run(args) -> None:
                 state.last_id = rows[-1][0]
                 done_this_run += len(rows)
                 if not args.dry_run:
-                    state.save(STATE_FILE)
+                    state.save(state_path)
                 rate = done_this_run / (time.monotonic() - started)
                 print(f"id {state.last_id:>7}  sent {state.sent:>7}  missing {state.missing:>5}  {rate:5.0f}/s")
 
@@ -259,6 +276,8 @@ async def run(args) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--missing", choices=sorted(PENDING_COLUMN), default="summary",
+                   help="which concepts to fetch: those without a summary (default) or without a description")
     p.add_argument("--limit", type=int, help="stop after this many concepts (default: all)")
     p.add_argument("--rps", type=float, default=5, help="max requests per second to Wikipedia (20 titles each)")
     p.add_argument("--concurrency", type=int, default=4)

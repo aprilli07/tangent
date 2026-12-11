@@ -29,20 +29,24 @@ public class SummaryWriter {
 
 		// Only enrich concepts that are already in the graph; the clickstream job decides membership.
 		// The QID is set only if no other concept already owns it (redirect titles can share one),
-		// which keeps the UNIQUE(qid) constraint from failing the whole message.
+		// which keeps the UNIQUE(qid) constraint from failing the whole message. updated_at moves only
+		// when the summary text changes: it is what `make embed` checks, so a re-fetch that brings the
+		// same summary (to add a description, say) doesn't re-embed the concept.
 		Long conceptId = jdbc.query("""
 				UPDATE concepts c
-				SET summary       = ?,
-				    thumbnail_url = ?,
+				SET summary           = ?,
+				    short_description = ?,
+				    thumbnail_url     = ?,
 				    qid = CASE
 				            WHEN ?::text IS NULL THEN c.qid
 				            WHEN EXISTS (SELECT 1 FROM concepts o WHERE o.qid = ? AND o.id <> c.id) THEN c.qid
 				            ELSE ? END,
-				    updated_at    = now()
+				    updated_at = CASE WHEN c.summary IS DISTINCT FROM ? THEN now() ELSE c.updated_at END
 				WHERE c.title = ?
 				RETURNING c.id
 				""", rs -> rs.next() ? rs.getLong(1) : null,
-				m.summary(), m.mediaUrl(), m.primaryQid(), m.primaryQid(), m.primaryQid(), m.title());
+				m.summary(), m.description(), m.mediaUrl(), m.primaryQid(), m.primaryQid(), m.primaryQid(),
+				m.summary(), m.title());
 
 		if (conceptId == null) {
 			return Outcome.UNKNOWN_CONCEPT;

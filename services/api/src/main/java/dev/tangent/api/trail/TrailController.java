@@ -26,17 +26,19 @@ public class TrailController {
 
 	public TrailController(ConceptRepository concepts, TangentProperties props) {
 		this.concepts = concepts;
-		this.finder = new TrailFinder(concepts, props.trails().beamWidth(), props.trails().maxNeighbors());
+		var trails = props.trails();
+		this.finder = new TrailFinder(concepts, concepts, trails.scoring(), trails.beamWidth(), trails.maxNeighbors());
 	}
 
 	public record GenerateRequest(@NotBlank String seedTitle, @Min(2) @Max(10) int length) {
 	}
 
-	public record TrailResponse(List<Concept> steps, double score) {
+	public record TrailResponse(List<Concept> steps, double score, TrailFinder.Breakdown breakdown) {
 	}
 
 	/**
-	 * Phase-1 endpoint: a trail from a seed concept using graph structure only. Personalization
+	 * Phase-1 endpoint: a trail from a seed concept, scored on clicks and summary embeddings
+	 * ({@link TrailFinder}). Personalization
 	 * (known concepts), media attachments and bridge text are added in later phases.
 	 */
 	@PostMapping("/generate")
@@ -49,6 +51,6 @@ public class TrailController {
 					"Not enough outgoing links from " + seed.title() + " to build a trail");
 		}
 		var top = best.getFirst();
-		return new TrailResponse(concepts.findAllById(top.path()), top.score());
+		return new TrailResponse(concepts.findAllById(top.path()), top.score(), top.breakdown());
 	}
 }

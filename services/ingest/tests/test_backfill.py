@@ -1,6 +1,6 @@
 import json
 
-from tangent_ingest.backfill import Checkpoint, lead_paragraph, parse_batch
+from tangent_ingest.backfill import Checkpoint, lead_paragraph, parse_batch, state_file
 
 
 def page(title, pageid, extract="A long enough lead paragraph. " * 8, **extra):
@@ -14,7 +14,7 @@ def test_parse_batch_maps_pages_and_reports_misses():
         "redirects": [{"from": "USA", "to": "United States"}],
         "pages": [
             page("Silk Road", 27828, thumbnail={"source": "https://x/s.jpg"},
-                 pageprops={"wikibase_item": "Q36288"}),
+                 pageprops={"wikibase_item": "Q36288", "wikibase-shortdesc": "Ancient trade network"}),
             page("United States", 3434750),
             {"title": "Nope", "missing": True},
             page("Empty", 9, extract=""),
@@ -24,6 +24,7 @@ def test_parse_batch_maps_pages_and_reports_misses():
     assert [n.title for n in nodes] == ["Silk Road"]
     assert nodes[0].qids == ["Q36288"] and str(nodes[0].media_url) == "https://x/s.jpg"
     assert nodes[0].key == "wikipedia:27828"
+    assert nodes[0].description == "Ancient trade network"
     # a redirect would land on a different article than the concept, so it is a miss, not a wrong write
     assert missed == ["USA", "Nope", "Empty"]
 
@@ -49,3 +50,8 @@ def test_lead_paragraph_tidies_stripped_markup():
     assert lead_paragraph(raw) == (
         "Abdul El-Sayed (el-SAY-id; born 1984) is an American politician. Paris (French) is big."
     )
+
+
+def test_each_mode_keeps_its_own_checkpoint():
+    assert state_file("summary").name == "backfill-wikipedia.json"  # unchanged, so old runs resume
+    assert state_file("description").name == "backfill-wikipedia-description.json"

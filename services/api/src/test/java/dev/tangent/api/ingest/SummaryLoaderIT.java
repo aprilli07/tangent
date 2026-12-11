@@ -43,12 +43,13 @@ class SummaryLoaderIT {
 
 	private static ContentNodeMessage message(String title, String pageId, String qid) {
 		return new ContentNodeMessage("wikipedia", pageId, "article", title, title + " is a test summary.",
-				"https://en.wikipedia.org/wiki/" + title.replace(' ', '_'), "https://upload.example/" + pageId + ".jpg",
+				"Test road in Testland", "https://en.wikipedia.org/wiki/" + title.replace(' ', '_'), "https://upload.example/" + pageId + ".jpg",
 				"CC BY-SA 4.0", "Wikipedia contributors, \"" + title + "\"", qid == null ? List.of() : List.of(qid));
 	}
 
 	private Map<String, Object> conceptRow(long id) {
-		return jdbc.queryForMap("SELECT id, qid, title, summary, thumbnail_url FROM concepts WHERE id = ?", id);
+		return jdbc.queryForMap(
+				"SELECT id, qid, title, summary, short_description, thumbnail_url, updated_at FROM concepts WHERE id = ?", id);
 	}
 
 	private int count(String sql, Object... args) {
@@ -67,9 +68,29 @@ class SummaryLoaderIT {
 		assertThat(conceptRow(id)).isEqualTo(first);
 		assertThat(first.get("qid")).isEqualTo("Q900001");
 		assertThat(first.get("summary")).isEqualTo("Replay Test Road is a test summary.");
+		assertThat(first.get("short_description")).isEqualTo("Test road in Testland");
 		assertThat(count("SELECT count(*) FROM content_items WHERE source = 'wikipedia' AND external_id = '900001'"))
 			.isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM content_concepts WHERE concept_id = ?", id)).isEqualTo(1);
+	}
+
+	@Test
+	void updatedAtMovesOnlyWhenTheSummaryChanges() {
+		// make embed re-embeds rows whose updated_at is newer than embedded_at; a re-fetch that only
+		// adds a description must not trigger that for every concept.
+		long id = insertConcept("Stable Summary Road", null);
+		writer.apply(message("Stable Summary Road", "900005", null));
+		jdbc.update("UPDATE concepts SET updated_at = '2026-01-01', short_description = NULL WHERE id = ?", id);
+
+		writer.apply(message("Stable Summary Road", "900005", null));
+		var row = conceptRow(id);
+		assertThat(row.get("short_description")).isEqualTo("Test road in Testland");
+		assertThat(row.get("updated_at").toString()).startsWith("2026-01-01");
+
+		var changed = new ContentNodeMessage("wikipedia", "900005", "article", "Stable Summary Road", "A new summary.",
+				null, "https://en.wikipedia.org/wiki/Stable_Summary_Road", null, null, null, List.of());
+		writer.apply(changed);
+		assertThat(conceptRow(id).get("updated_at").toString()).doesNotStartWith("2026-01-01");
 	}
 
 	@Test

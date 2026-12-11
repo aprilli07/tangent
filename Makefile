@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill clickstream hygiene embed mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -30,14 +30,20 @@ ingest-wiki:   ## Fetch Wikipedia summaries for a few seed titles into Kafka
 backfill:      ## Fetch summaries for every concept without one (resumable; needs `make api` running)
 	cd services/ingest && uv run python -u -m tangent_ingest.backfill
 
+backfill-descriptions: ## Fetch Wikipedia short descriptions (trail categories) for concepts without one
+	cd services/ingest && uv run python -u -m tangent_ingest.backfill --missing description
+
 clickstream:   ## Download one month of English clickstream and build edges (see pipelines/offline/README.md)
 	cd pipelines/offline && uv run python build_clickstream_graph.py
 
-hygiene:       ## Flag lists, dates and summary-less pages (hidden from search/trails) and bot-inflated traffic
+hygiene:       ## Flag lists, dates, summary-less pages and bot traffic; read categories from descriptions
 	cd pipelines/offline && uv run python graph_hygiene.py
 
 embed:         ## Embed new or changed summaries with bge-small (resumable; ~25 min for 200K on an M2 GPU)
 	cd pipelines/offline && uv run --group embed python -u embed_concepts.py
+
+eval-trails:   ## Generate trails for 50 fixed seeds and report drift/echo (needs `make api` running)
+	cd pipelines/offline && uv run python eval_trails.py
 
 mobile:        ## Expo dev server; scan the QR code with Expo Go
 	cd apps/mobile && npx expo start

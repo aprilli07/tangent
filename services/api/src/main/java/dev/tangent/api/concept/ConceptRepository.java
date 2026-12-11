@@ -1,16 +1,21 @@
 package dev.tangent.api.concept;
 
+import java.sql.Array;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import dev.tangent.api.trail.ConceptGraph;
+import dev.tangent.api.trail.ConceptFeatures;
 import dev.tangent.api.trail.Edge;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-public class ConceptRepository implements ConceptGraph {
+public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 
 	private final JdbcTemplate jdbc;
 
@@ -104,5 +109,42 @@ public class ConceptRepository implements ConceptGraph {
 				ORDER BY w DESC
 				LIMIT ?
 				""", (rs, i) -> new Edge(rs.getLong("dst_id"), rs.getDouble("w")), conceptId, limit);
+	}
+
+	/** Embeddings (as unit-length float arrays) and categories, for scoring trails in memory. */
+	@Override
+	public Map<Long, Features> features(Collection<Long> ids) {
+		Map<Long, Features> out = new HashMap<>();
+		if (ids.isEmpty()) {
+			return out;
+		}
+		jdbc.query("SELECT id, embedding::vector::real[] AS v, category FROM concepts WHERE id = ANY(?)", rs -> {
+			Array arr = rs.getArray("v");
+			float[] v = null;
+			if (arr != null) {
+				Float[] boxed = (Float[]) arr.getArray();
+				v = new float[boxed.length];
+				for (int i = 0; i < v.length; i++) {
+					v[i] = boxed[i];
+				}
+				normalize(v);
+			}
+			out.put(rs.getLong("id"), new Features(v, rs.getString("category")));
+		}, (Object) ids.toArray(Long[]::new));
+		return out;
+	}
+
+	private static float[] normalize(float[] v) {
+		double norm = 0;
+		for (float x : v) {
+			norm += x * x;
+		}
+		norm = Math.sqrt(norm);
+		if (norm > 0) {
+			for (int i = 0; i < v.length; i++) {
+				v[i] = (float) (v[i] / norm);
+			}
+		}
+		return v;
 	}
 }
