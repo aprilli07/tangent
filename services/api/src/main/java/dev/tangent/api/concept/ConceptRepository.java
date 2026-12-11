@@ -17,21 +17,26 @@ public class ConceptRepository implements ConceptGraph {
 		this.jdbc = jdbc;
 	}
 
-	/** Fuzzy title search (pg_trgm), most popular first among close matches. */
+	/**
+	 * Fuzzy title search (pg_trgm) over usable concepts. Among close matches, rank by clicks within
+	 * Wikipedia (in + onward), which tracks curiosity; raw visits reward search misfires like ".xxx".
+	 */
 	public List<Concept> search(String query, int limit) {
 		return jdbc.query("""
 				SELECT id, qid, title, summary, thumbnail_url, pageviews_30d
 				FROM concepts
-				WHERE title % ? OR title ILIKE ?
-				ORDER BY similarity(title, ?) DESC, pageviews_30d DESC
+				WHERE (title % ? OR title ILIKE ?) AND excluded_reason IS NULL
+				ORDER BY similarity(title, ?) DESC,
+				         COALESCE(in_link_30d, 0) + COALESCE(out_link_30d, 0) DESC, pageviews_30d DESC
 				LIMIT ?
 				""", Concept.ROW_MAPPER, query, query + "%", query, limit);
 	}
 
+	/** A usable concept by exact title; excluded ones (lists, dates, no summary) are not found. */
 	public Optional<Concept> findByTitle(String title) {
 		return jdbc.query("""
 				SELECT id, qid, title, summary, thumbnail_url, pageviews_30d
-				FROM concepts WHERE title = ?
+				FROM concepts WHERE title = ? AND excluded_reason IS NULL
 				""", Concept.ROW_MAPPER, title).stream().findFirst();
 	}
 
@@ -51,18 +56,20 @@ public class ConceptRepository implements ConceptGraph {
 
 	/**
 	 * Outgoing edges, merged across evidence sources. Clickstream is the strongest signal, so it
-	 * dominates; wikidata and embedding edges fill gaps for less-visited concepts.
+	 * dominates; wikidata and embedding edges fill gaps for less-visited concepts. Edges into
+	 * excluded concepts are skipped, so trails never step onto a list, a date or a page without a summary.
 	 */
 	@Override
 	public List<Edge> neighbors(long conceptId, int limit) {
 		return jdbc.query("""
-				SELECT dst_id, SUM(CASE source
-				                     WHEN 'clickstream' THEN weight
-				                     WHEN 'wikidata'    THEN 0.5 * weight
-				                     ELSE 0.25 * weight END) AS w
-				FROM concept_edges
-				WHERE src_id = ?
-				GROUP BY dst_id
+				SELECT e.dst_id, SUM(CASE e.source
+				                       WHEN 'clickstream' THEN e.weight
+				                       WHEN 'wikidata'    THEN 0.5 * e.weight
+				                       ELSE 0.25 * e.weight END) AS w
+				FROM concept_edges e
+				JOIN concepts c ON c.id = e.dst_id AND c.excluded_reason IS NULL
+				WHERE e.src_id = ?
+				GROUP BY e.dst_id
 				ORDER BY w DESC
 				LIMIT ?
 				""", (rs, i) -> new Edge(rs.getLong("dst_id"), rs.getDouble("w")), conceptId, limit);

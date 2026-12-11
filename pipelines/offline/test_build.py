@@ -31,3 +31,25 @@ def test_build_keeps_top_concepts_and_normalizes_weights(tmp_path, monkeypatch):
     assert weights[("Silk Road", "Marco Polo")] == 0.25
     assert ("Silk Road", "Obscure Page") not in weights
     assert (tmp_path / "edges.parquet").exists()
+
+
+def test_build_unescapes_quoted_titles_and_records_traffic(tmp_path, monkeypatch):
+    monkeypatch.setattr(job, "DATA", tmp_path)
+    rows = [
+        ("other-search", '"\\"Weird_Al\\"_Yankovic"', "external", 900),
+        ("other-empty", '"\\"Weird_Al\\"_Yankovic"', "external", 100),
+        ('"\\"Weird_Al\\"_Yankovic"', "Polka", "link", 300),
+        ("Polka", '"\\"Weird_Al\\"_Yankovic"', "link", 200),
+        ("Peter_Gabriel", "O\\I", "link", 150),  # a literal backslash stays as is
+    ]
+    tsv = tmp_path / "clicks.tsv"
+    tsv.write_text("\n".join("\t".join(map(str, r)) for r in rows) + "\n")
+    con = duckdb.connect()
+    job.build(con, tsv, top_concepts=10, edges_per_node=30)
+
+    got = {r[0]: r[1:] for r in con.execute(
+        "SELECT title, inbound_clicks, in_link, in_direct, out_link FROM concepts").fetchall()}
+    assert got['"Weird Al" Yankovic'] == (1200, 200, 100, 300)
+    assert "O\\I" in got
+    assert con.execute("SELECT count(*) FROM edges WHERE src = '\"Weird Al\" Yankovic' AND dst = 'Polka'"
+                       ).fetchone()[0] == 1

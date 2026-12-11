@@ -40,12 +40,15 @@ languages other than English, more than 5 sources.
 **Known problems seen in real trails** (these drive Phase 1):
 1. Drift: `Silk Road → Silk → Bombyx mori → Morus alba → Tom McClintock → …`
 2. Echo chambers: `Taylor Swift → 5 of her albums`
-3. "List of …" and bot-inflated pages (`.xxx` in the top 5)
+3. ~~"List of …" and bot-inflated pages (`.xxx` in the top 5)~~ fixed by 1.4: 6,212 lists and 290
+   date pages hidden; popularity now ranks by clicks between articles, so `.xxx`, `Hyphen-minus`
+   and `.xyz` left the top 100. The Black hole trail lost its two "List of" steps.
 4. ~~Cards have no summaries~~ fixed by 1.2: `SummaryLoader` consumes `raw.content.wikipedia`;
    replaying 36 messages left an identical row fingerprint, consumer lag 0. Backfill (1.3) then
    filled 199,727 / 200,000 concepts (99.86%), 0 failed batches, empty dead-letter topic.
-5. 77 titles kept the clickstream dump's escaping (`"\"Weird Al\" Yankovic"`), so they match no article.
-   Unescape them in the clickstream job (folded into 1.4).
+5. ~~77 titles kept the clickstream dump's escaping~~ fixed by 1.4: the job unescapes titles and
+   renamed the old rows in place (ids kept); 76 of 77 now have summaries.
+6. Drift (1) and echo chambers (2) are unchanged by hygiene: they are scoring problems, so 1.6.
 
 ---
 
@@ -85,7 +88,7 @@ Timeline assumes part-time work around co-op. Each phase ends with something usa
 | 1.1 ✅ | Push to GitHub + CI | Private repo, GitHub Actions: Gradle tests, pytest, `tsc` | CI green on a PR |
 | 1.2 ✅ | Summary loader | Kafka consumer (Java, Spring Kafka) on `raw.content.wikipedia` → upsert `concepts.summary/qid/thumbnail_url`; idempotent on `source:external_id` | Replaying the topic twice gives identical rows |
 | 1.3 ✅ | Bulk summary backfill | Connector batch mode over the 200K titles with rate limiting + retries; resumable via a checkpoint | ≥ 95% of concepts have a summary. **Result:** 99.86% (199,727), 64% with an image; MediaWiki Action API at 20 titles/request (~10K requests, 5 req/s, ~70 min); stopped and resumed mid-run with no gaps |
-| 1.4 | Graph hygiene | Drop `List of…`, year/date pages, bot spikes (pageviews/clickstream ratio outliers), redirects; unescape the 77 quoted titles | Top-100 concepts look human-curated on inspection |
+| 1.4 ✅ | Graph hygiene | Drop `List of…`, year/date pages, bot spikes (pageviews/clickstream ratio outliers), redirects; unescape the 77 quoted titles. **Done as flags, not deletes** (`excluded_reason`, `suspected_bot_traffic`; `make hygiene`). Bot traffic is flagged, not hidden: the rule also caught Ansel Adams and Limonene, so the visit count is distrusted while the topic stays | Top-100 concepts look human-curated on inspection |
 | 1.5 | Embeddings | Embed summaries with `bge-small-en-v1.5` (Colab GPU or overnight CPU) → `concepts.embedding` (halfvec) + HNSW index | `/api/concepts/{id}/similar` returns sensible neighbors |
 | 1.6 | Coherence + variety scoring | Trail score adds: similarity of each step to the trail centroid (anti-drift), penalty for same-category consecutive steps (anti-echo), surprise bonus (start/end distance) | Hand-labeled set of 50 trails: ≥ 80% rated "coherent" by 2 raters |
 | 1.7 | In-memory graph | Load top-30 edges per node into CSR arrays at startup; Postgres stays the source of truth | p95 trail generation < 50 ms (k6) |

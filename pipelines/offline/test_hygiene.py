@@ -1,0 +1,49 @@
+import pytest
+
+from graph_hygiene import ConceptStats, classify, looks_like_bot_traffic
+
+
+def c(title, visits=100_000, direct=10_000, onward=30_000, summary=True):
+    return ConceptStats(1, title, visits, direct, onward, summary)
+
+
+@pytest.mark.parametrize("title", [
+    "List of highest-grossing Indian films", "Lists of animals", "Index of physics articles",
+])
+def test_lists(title):
+    assert classify(c(title)) == "list"
+
+
+@pytest.mark.parametrize("title", [
+    "1066", "44 BC", "1990s", "21st century", "3rd millennium BC", "2026 in film",
+    "Deaths in 2026", "March 2026", "March 15",
+])
+def test_dates(title):
+    assert classify(c(title)) == "date"
+
+
+@pytest.mark.parametrize("title", [
+    "1989 (album)", "2012 (film)", "Silk Road", "1917 (2019 film)", "March of the Penguins",
+    "Listening", "The 1975", "Outline of physics", "Timeline of the far future", "Mayday Parade",
+])
+def test_real_concepts_are_kept(title):
+    assert classify(c(title)) is None
+
+
+def test_bot_traffic_needs_both_signals_and_enough_visits():
+    # Ansel Adams this month: 99% no-referrer visits, 0.3% clicked onward
+    ansel = c("Ansel Adams", visits=2_780_623, direct=2_752_817, onward=8_342)
+    assert looks_like_bot_traffic(ansel)
+    assert classify(ansel) is None  # the visits are fake, the topic is not: it stays usable
+    # ChatGPT: few click onward, but visitors come from search, not from nowhere
+    assert not looks_like_bot_traffic(c("ChatGPT", visits=1_595_507, direct=175_506, onward=62_225))
+    # Mostly direct but people do click onward: a real page bookmarked or linked from apps
+    assert not looks_like_bot_traffic(c("Some Page", visits=100_000, direct=70_000, onward=20_000))
+    # Too few visits to judge, or no stats yet
+    assert not looks_like_bot_traffic(c("Tiny Page", visits=1_000, direct=990, onward=0))
+    assert not looks_like_bot_traffic(ConceptStats(1, "Old Row", None, None, None, True))
+
+
+def test_missing_summary_and_missing_stats():
+    assert classify(c("Peaky Blinders (TV series)", summary=False)) == "no_summary"
+    assert classify(ConceptStats(1, "Old Row", None, None, None, True)) is None
