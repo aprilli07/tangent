@@ -70,6 +70,9 @@ def test_missing_summary_and_missing_stats():
     ("2026 video game", "game"),
     ("English singer-songwriter (1963–2016)", "singer"),
     ("Australian retired actor (born 1939)", "actor"),
+    ("2007 Christmas EP by Taylor Swift", "album"),
+    ("Country primarily in North America", "country"),
+    ("Large landmass identified by convention", "landmass"),
 ])
 def test_category_is_the_head_noun(description, expected):
     assert category(description) == expected

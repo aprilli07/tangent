@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from eval_trails import shape
+from eval_trails import same_category_steps, shape
 
 
 def at(degrees):
@@ -28,3 +28,8 @@ def test_off_topic_and_repeated_steps_are_counted():
     assert off == 2  # 90° and 91° are both far from the centroid of everything before them
     assert rep >= 2  # 10° repeats 0°, 91° repeats 90°
     assert echo_max == pytest.approx(math.cos(math.radians(1)))
+
+
+def test_same_category_steps_counts_consecutive_pairs_only():
+    assert same_category_steps(["singer", "album", "album", "song", "album", "album", "album"]) == 3
+    assert same_category_steps([None, None, "album"]) == 0  # unknown is never a match

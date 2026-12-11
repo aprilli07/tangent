@@ -52,6 +52,7 @@ tangent:
     scoring:              # see TrailScoring; tuned on the seeds in pipelines/offline/eval_trails.py
       drift-weight: 20
       drift-floor: 0.70
+      seed-anchor: 0.5
       echo-weight: 20
       echo-ceiling: 0.85
       category-weight: 1.5

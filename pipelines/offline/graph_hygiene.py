@@ -46,7 +46,8 @@ DATE = re.compile(
 CONNECTOR = re.compile(
     r"\s(?:of|by|in|from|for|at|on|to|with|about|between|during|since|after|before|under|near|"
     r"and|or|who|which|that|whose|where|"
-    r"owned|provided|based|located|founded|named|made|written|directed|produced|used|"
+    r"owned|provided|based|located|founded|named|made|written|directed|produced|used|identified|"
+    r"considered|known|primarily|mainly|mostly|usually|generally|especially|"
     r"\w+ing)\b|[,;:(–—]|\s-\s"
 )
 # Same thing, different word: these count as one category.
@@ -55,7 +56,8 @@ CATEGORY_ALIASES = {
     "footballer": "player", "sportsperson": "athlete", "businesswoman": "businessperson",
     "businessman": "businessperson", "chairwoman": "chair", "chairman": "chair", "queen": "monarch",
     "king": "monarch", "empress": "emperor", "princess": "prince", "duchess": "duke", "countess": "count",
-    "film": "film", "movie": "film", "albums": "album", "song": "song", "single": "song",
+    "movie": "film", "albums": "album", "ep": "album", "mixtape": "album", "soundtrack": "album",
+    "single": "song",
 }
 
 

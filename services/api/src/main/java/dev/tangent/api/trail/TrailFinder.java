@@ -105,7 +105,8 @@ public class TrailFinder {
 					continue;
 				}
 				Set<Long> visited = new HashSet<>(partial.path());
-				TrailShape shape = useFeatures ? TrailShape.of(partial.path(), featureCache) : TrailShape.EMPTY;
+				TrailShape shape = useFeatures ? TrailShape.of(partial.path(), featureCache, scoring.seedAnchor())
+						: TrailShape.EMPTY;
 				for (Edge e : edges) {
 					if (visited.contains(e.dst()) || e.weight() <= 0) {
 						continue;
@@ -162,7 +163,7 @@ public class TrailFinder {
 
 		static final TrailShape EMPTY = new TrailShape(null, null, List.of(), null, 0);
 
-		static TrailShape of(List<Long> path, Map<Long, ConceptFeatures.Features> cache) {
+		static TrailShape of(List<Long> path, Map<Long, ConceptFeatures.Features> cache, double seedAnchor) {
 			String tailCategory = category(cache.get(path.getLast()));
 			int run = 0;
 			if (tailCategory != null) {
@@ -178,14 +179,22 @@ public class TrailFinder {
 			if (steps.isEmpty()) {
 				return new TrailShape(null, null, List.of(), tailCategory, run);
 			}
-			float[] sum = new float[steps.getFirst().length];
+			var first = cache.get(path.getFirst());
+			float[] start = first == null ? null : first.vector();
+			float[] mean = new float[steps.getFirst().length];
 			for (float[] v : steps) {
-				for (int i = 0; i < sum.length; i++) {
-					sum[i] += v[i];
+				for (int i = 0; i < mean.length; i++) {
+					mean[i] += v[i] / steps.size();
 				}
 			}
-			var first = cache.get(path.getFirst());
-			return new TrailShape(first == null ? null : first.vector(), normalize(sum), steps, tailCategory, run);
+			float[] centroid = mean;
+			if (start != null && seedAnchor > 0) {
+				centroid = new float[mean.length];
+				for (int i = 0; i < mean.length; i++) {
+					centroid[i] = (float) (seedAnchor * start[i] + (1 - seedAnchor) * mean[i]);
+				}
+			}
+			return new TrailShape(start, normalize(centroid), steps, tailCategory, run);
 		}
 
 		private static String category(ConceptFeatures.Features f) {
