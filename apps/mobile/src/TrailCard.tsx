@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Bridge, Concept, fetchBridge, track } from './api';
+import { markKnown, toggleSaved, useStore } from './store';
 
-type Props = { concept: Concept; from?: Concept; bridge?: Bridge; width: number };
+type Props = {
+  concept: Concept;
+  from?: Concept;
+  bridge?: Bridge;
+  width: number;
+  trailId: string;
+  onKnowIt: () => void;
+};
 
 // The trail response carries cached bridges; a pending one is fetched when its card mounts.
 function useBridge(initial?: Bridge): { text: string | null; loading: boolean } {
@@ -25,9 +34,20 @@ function useBridge(initial?: Bridge): { text: string | null; loading: boolean } 
   return { text: bridge?.status === 'ready' ? bridge.text : null, loading: false };
 }
 
-export function TrailCard({ concept, from, bridge, width }: Props) {
-  const url = `https://en.wikipedia.org/wiki/${encodeURIComponent(concept.title.replace(/ /g, '_'))}`;
+export function wikipediaUrl(title: string): string {
+  return `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+}
+
+// Opens Wikipedia in an in-app browser on phones (Back returns to the trail) and a new tab on the web.
+export function openWikipedia(title: string) {
+  WebBrowser.openBrowserAsync(wikipediaUrl(title)).catch(() => {});
+}
+
+export function TrailCard({ concept, from, bridge, width, trailId, onKnowIt }: Props) {
   const why = useBridge(bridge);
+  const { saved, known } = useStore();
+  const isSaved = saved.some((c) => c.id === concept.id);
+  const isKnown = known.includes(concept.id);
   return (
     <View style={[styles.card, { width: width - 32 }]}>
       {from && <Text style={styles.from}>from {from.title}</Text>}
@@ -43,24 +63,36 @@ export function TrailCard({ concept, from, bridge, width }: Props) {
         <Image source={{ uri: concept.thumbnailUrl }} style={styles.image} resizeMode="cover" />
       ) : null}
       <Text style={styles.summary} numberOfLines={8}>
-        {concept.summary ??
-          'Summary not fetched yet. Run the Wikipedia connector for this concept.'}
+        {concept.summary ?? 'No summary for this one yet. Go deeper to read it on Wikipedia.'}
       </Text>
       <View style={styles.actions}>
-        <Pressable style={styles.button} onPress={() => track('know_it', concept.id)}>
-          <Text style={styles.buttonText}>Know it</Text>
+        <Pressable accessibilityRole="button"
+          style={[styles.button, isKnown && styles.buttonOn]}
+          accessibilityLabel={isKnown ? 'You know this; next card' : 'I know this; next card'}
+          onPress={() => {
+            markKnown(concept.id);
+            track('know_it', concept.id, trailId);
+            onKnowIt();
+          }}
+        >
+          <Text style={[styles.buttonText, isKnown && styles.buttonTextOn]}>{isKnown ? 'Known ✓' : 'Know it'}</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.button}
           onPress={() => {
-            track('go_deeper', concept.id);
-            Linking.openURL(url);
+            track('go_deeper', concept.id, trailId);
+            openWikipedia(concept.title);
           }}
         >
           <Text style={styles.buttonText}>Go deeper</Text>
         </Pressable>
-        <Pressable style={styles.button} onPress={() => track('save', concept.id)}>
-          <Text style={styles.buttonText}>Save</Text>
+        <Pressable accessibilityRole="button"
+          style={[styles.button, isSaved && styles.buttonOn]}
+          onPress={() => {
+            if (toggleSaved(concept)) track('save', concept.id, trailId);
+          }}
+        >
+          <Text style={[styles.buttonText, isSaved && styles.buttonTextOn]}>{isSaved ? 'Saved ✓' : 'Save'}</Text>
         </Pressable>
       </View>
       <Text style={styles.attribution}>
@@ -97,5 +129,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#eef2ff',
   },
   buttonText: { color: '#3730a3', fontWeight: '600' },
+  buttonOn: { backgroundColor: '#4f46e5' },
+  buttonTextOn: { color: '#fff' },
   attribution: { fontSize: 11, color: '#9ca3af' },
 });

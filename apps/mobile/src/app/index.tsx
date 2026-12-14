@@ -1,8 +1,10 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { Link, router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -11,55 +13,157 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { generateTrail } from '../api';
+import { ApiError, Concept, generateTrail, searchTopics } from '../api';
 import { MAX_CONTENT_WIDTH, shared } from '../layout';
+import { useStore } from '../store';
+
+// Shown while the box is empty, so a first-time visitor doesn't have to guess Wikipedia titles.
+const EXAMPLES = ['Octopus', 'Silk Road', 'Black hole', 'Jazz', 'Leonardo da Vinci', 'Coffee', 'Vikings', 'Origami'];
+
+// Suggestions start at three letters: shorter prefixes match too much to be useful.
+const MIN_QUERY = 3;
+
+function useSuggestions(query: string): Concept[] {
+  const [found, setFound] = useState<{ q: string; topics: Concept[] }>({ q: '', topics: [] });
+  const q = query.trim();
+  useEffect(() => {
+    if (q.length < MIN_QUERY) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      searchTopics(q, abort.signal).then((topics) => {
+        if (!abort.signal.aborted) setFound({ q, topics });
+      });
+    }, 200); // wait for a pause in typing
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [q]);
+  return q.length >= MIN_QUERY && found.q === q ? found.topics : [];
+}
 
 export default function Home() {
   const width = Math.min(useWindowDimensions().width, MAX_CONTENT_WIDTH);
-  const [seed, setSeed] = useState('Silk Road');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saved } = useStore();
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [loading, setLoading] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const suggestions = useSuggestions(picked === query ? '' : query);
 
-  async function start() {
-    if (!seed.trim() || loading) return;
-    setLoading(true);
+  async function start(title: string) {
+    if (!title.trim() || loading) return;
+    setQuery(title);
+    setPicked(title);
+    setLoading(title);
     setError(null);
     try {
-      const trail = await generateTrail(seed.trim());
+      const trail = await generateTrail(title.trim());
       router.push({ pathname: '/trail/[id]', params: { id: trail.id } });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof ApiError ? e : new ApiError(String(e), true));
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   }
 
+  // Enter takes the top suggestion when there is one: it is the exact title, or the closest.
+  const submit = () => start(suggestions[0]?.title ?? query);
+
   return (
     <SafeAreaView style={shared.screen}>
-      <View style={[shared.column, { width }]}>
-        <Text style={shared.logo}>Tangent</Text>
+      <ScrollView style={{ width }} keyboardShouldPersistTaps="handled">
+        <View style={styles.header}>
+          <Text style={shared.logo}>Tangent</Text>
+          <Link href="/saves" asChild>
+            <Pressable accessibilityRole="link" style={shared.pill}>
+              <Text style={shared.pillText}>Saved{saved.length ? ` (${saved.length})` : ''}</Text>
+            </Pressable>
+          </Link>
+        </View>
+        <Text style={styles.tagline}>Pick a topic. Follow where curious people went next.</Text>
         <View style={styles.row}>
           <TextInput
             style={styles.input}
-            value={seed}
-            onChangeText={setSeed}
+            value={query}
+            onChangeText={(t) => {
+              setQuery(t);
+              setError(null);
+            }}
             placeholder="Start from a topic…"
-            onSubmitEditing={start}
+            onSubmitEditing={submit}
             returnKeyType="go"
+            autoCorrect={false}
             autoFocus
           />
-          <Pressable style={styles.go} onPress={start} disabled={loading}>
+          <Pressable accessibilityRole="button" style={styles.go} onPress={submit} disabled={!!loading} accessibilityLabel="Start trail">
             <Text style={styles.goText}>Go</Text>
           </Pressable>
         </View>
-        {loading && <ActivityIndicator style={{ marginTop: 40 }} />}
-        {error && <Text style={shared.error}>{error}</Text>}
-      </View>
+
+        {loading && (
+          <View style={styles.loading}>
+            <ActivityIndicator />
+            <Text style={styles.muted}>Finding a trail from {loading}…</Text>
+          </View>
+        )}
+        {error && !loading && (
+          <View style={styles.errorBox}>
+            <Text style={shared.error}>{error.message}</Text>
+            {error.retry && (
+              <Pressable accessibilityRole="button" style={StyleSheet.flatten([shared.pill, styles.retry])} onPress={submit}>
+                <Text style={shared.pillText}>Try again</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {!loading && suggestions.length > 0 && (
+          <View style={styles.suggestions}>
+            {suggestions.map((c) => (
+              <Pressable accessibilityRole="button"
+                key={c.id}
+                style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}
+                onPress={() => start(c.title)}
+              >
+                {c.thumbnailUrl ? (
+                  <Image source={{ uri: c.thumbnailUrl }} style={styles.thumb} />
+                ) : (
+                  <View style={[styles.thumb, styles.thumbEmpty]} />
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.suggestionTitle}>{c.title}</Text>
+                  {c.summary ? (
+                    <Text style={styles.muted} numberOfLines={1}>
+                      {c.summary}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {!loading && !query.trim() && (
+          <View style={styles.examples}>
+            <Text style={styles.muted}>Or try one of these</Text>
+            <View style={styles.chips}>
+              {EXAMPLES.map((t) => (
+                <Pressable accessibilityRole="button" key={t} style={shared.pill} onPress={() => start(t)}>
+                  <Text style={shared.pillText}>{t}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginRight: 16 },
+  tagline: { color: '#6b7280', marginHorizontal: 16, marginTop: 6 },
   row: { flexDirection: 'row', gap: 8, margin: 16 },
   input: {
     flex: 1,
@@ -73,4 +177,23 @@ const styles = StyleSheet.create({
   },
   go: { backgroundColor: '#4f46e5', borderRadius: 12, paddingHorizontal: 18, justifyContent: 'center' },
   goText: { color: '#fff', fontWeight: '700' },
+  loading: { alignItems: 'center', gap: 8, marginTop: 32 },
+  errorBox: { gap: 8 },
+  retry: { alignSelf: 'flex-start', marginHorizontal: 16 },
+  suggestions: {
+    marginHorizontal: 16,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    overflow: 'hidden',
+  },
+  suggestion: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10 },
+  pressed: { backgroundColor: '#eef2ff' },
+  thumb: { width: 40, height: 40, borderRadius: 8, backgroundColor: '#f3f4f6' },
+  thumbEmpty: { borderWidth: 1, borderColor: '#e5e7eb' },
+  suggestionTitle: { fontSize: 16, fontWeight: '600', color: '#111827' },
+  muted: { color: '#6b7280', fontSize: 13 },
+  examples: { marginHorizontal: 16, marginTop: 8, gap: 10 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

@@ -80,6 +80,21 @@ class ConceptRepositoryIT {
 	}
 
 	@Test
+	void searchFindsPrefixesWhateverTheCaseThenTyposAndPlurals() {
+		concept("Quokkafish Grand", null, 10, 10, 100);
+		concept("Quokkafish", null, 5_000, 5_000, 100);
+		concept("Quokkafish 100%_off", null, 1, 1, 1);
+		concept("Small Quokkafish", null, 1, 1, 1);
+
+		assertThat(repo.search("quokkaf", 10)).extracting(Concept::title).startsWith("Quokkafish", "Quokkafish Grand");
+		assertThat(repo.search("quokkafishes", 10)).extracting(Concept::title).contains("Quokkafish");
+		assertThat(repo.search("QUOKKAFISHs", 10)).extracting(Concept::title).first().isEqualTo("Quokkafish");
+		// LIKE wildcards in what the user typed are literal
+		assertThat(repo.search("quokkafish 100%_", 10)).extracting(Concept::title).first()
+			.isEqualTo("Quokkafish 100%_off");
+	}
+
+	@Test
 	void similarReturnsNearestUsableConceptsByMeaning() {
 		long seed = embedded("Similar Seed", null, vec(0, 1, 0.0));
 		long close = embedded("Similar Close", null, vec(0, 1, 0.1));

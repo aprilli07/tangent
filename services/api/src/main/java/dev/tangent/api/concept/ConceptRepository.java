@@ -28,16 +28,45 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 	 * Fuzzy title search (pg_trgm) over usable concepts. Among close matches, rank by clicks within
 	 * Wikipedia (in + onward), which tracks curiosity; raw visits reward search misfires like ".xxx".
 	 */
+	/**
+	 * Titles for search-as-you-type: case-insensitive prefix matches, most clicked-through first (Wikipedia
+	 * link clicks in and out: curiosity, not raw visits), then fuzzy matches (typos, plurals: "dogs" finds
+	 * Dog) ranked by similarity with a nudge toward the same popularity. An exact title, or its singular,
+	 * comes first.
+	 */
 	public List<Concept> search(String query, int limit) {
+		String q = query.strip();
+		String prefix = q.toLowerCase(java.util.Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%")
+			.replace("_", "\\_") + "%";
+		String lower = q.toLowerCase(java.util.Locale.ROOT);
+		String singular = lower.endsWith("s") ? lower.substring(0, lower.length() - 1) : lower;
+		// fuzzy matching on one to three letters is slow and matches almost anything
+		int fuzzyLimit = q.length() >= 4 ? limit : 0;
 		return jdbc.query("""
-				SELECT id, qid, title, summary, thumbnail_url, pageviews_30d
-				FROM concepts
-				WHERE (title % ? OR title ILIKE ?) AND excluded_reason IS NULL
-				ORDER BY similarity(title, ?) DESC,
-				         COALESCE(in_link_30d, 0) + COALESCE(out_link_30d, 0) DESC, pageviews_30d DESC
+				WITH exact AS (
+				    SELECT id, -1 AS tier, 0::float8 AS rank FROM concepts
+				    WHERE lower(title) IN (?, ?) AND excluded_reason IS NULL
+				), prefix AS (
+				    SELECT id, 0 AS tier, (coalesce(in_link_30d, 0) + coalesce(out_link_30d, 0))::float8 AS rank
+				    FROM concepts WHERE lower(title) LIKE ? AND excluded_reason IS NULL
+				    ORDER BY rank DESC, pageviews_30d DESC NULLS LAST LIMIT ?
+				), fuzzy AS (
+				    SELECT id, 1 AS tier, similarity(title, ?)
+				        + 0.05 * ln(1 + coalesce(in_link_30d, 0) + coalesce(out_link_30d, 0)) AS rank
+				    FROM concepts WHERE title % ? AND excluded_reason IS NULL
+				    ORDER BY rank DESC LIMIT ?
+				), best AS (
+				    SELECT DISTINCT ON (id) id, tier, rank
+				    FROM (SELECT * FROM exact UNION ALL SELECT * FROM prefix UNION ALL SELECT * FROM fuzzy) m
+				    ORDER BY id, tier
+				)
+				SELECT c.id, c.qid, c.title, c.summary, c.thumbnail_url, c.pageviews_30d
+				FROM best JOIN concepts c USING (id)
+				ORDER BY best.tier, best.rank DESC
 				LIMIT ?
-				""", Concept.ROW_MAPPER, query, query + "%", query, limit);
+				""", Concept.ROW_MAPPER, lower, singular, prefix, limit, q, q, fuzzyLimit, limit);
 	}
+
 
 	/** A usable concept by exact title; excluded ones (lists, dates, no summary) are not found. */
 	public Optional<Concept> findByTitle(String title) {

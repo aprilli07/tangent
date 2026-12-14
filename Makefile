@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -17,6 +17,11 @@ psql:
 
 topics:        ## Create Kafka topics used by the pipeline
 	docker compose exec redpanda rpk topic create raw.content.wikipedia raw.content.youtube raw.content.openalex raw.content.museum content.linked user.events wiki.recentchange raw.content.wikipedia-dlt -p 3 || true
+	@# User events are the only copy until the Postgres sink (task 3.3): keep them, not the default 7 days.
+	docker compose exec redpanda rpk topic alter-config user.events --set retention.ms=-1
+
+trail-stats:   ## Trails started and completed per device, from user events
+	docker compose exec -T redpanda rpk topic consume user.events -o :end -f '%v\n' | python3 pipelines/offline/trail_stats.py
 
 api:           ## Run the Spring Boot API on the host (needs `make up`)
 	cd services/api && ./gradlew bootRun
