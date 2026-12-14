@@ -14,7 +14,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts
 | `apps/mobile` | One Expo (React Native, TypeScript) app for **iOS, Android and web**: trail cards, events |
 | `services/api` | Java 25 + Spring Boot 4: trails (beam search), concept search, event ingestion to Kafka, Flyway schema |
 | `services/ml` | Python FastAPI: embeddings, bridge text via OpenRouter, (later) ranker + knowledge model |
-| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka (Wikipedia done; YouTube, OpenAlex, museums next) |
+| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia done; OpenAlex, museums, YouTube next |
 | `pipelines/offline` | DuckDB batch jobs: clickstream → concept graph (done), embeddings, trail pool, ranker training |
 | `infra` | Postgres init; Terraform for AWS goes in `infra/terraform` at launch |
 | `evals` | Labeled sets for entity linking and bridge faithfulness |
@@ -91,7 +91,7 @@ and the API's `SummaryLoader` upserts summary, thumbnail and Wikidata ID onto th
 been fetched yet show "Summary not fetched yet" until the bulk backfill (PLAN task 1.3) runs:
 
 ```bash
-make ingest-wiki   # or: cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" …
+make ingest-wiki   # or: cd services/ingest && uv run python -m tangent_ingest wikipedia --titles "Silk Road" …
 make backfill      # all concepts, 20 per request, ~50 min for 200K; Ctrl-C and re-run to resume
 make backfill-descriptions   # short descriptions for concepts fetched before they were stored, then `make hygiene`
 ```
