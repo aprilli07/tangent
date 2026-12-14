@@ -3,7 +3,10 @@ package dev.tangent.api.config;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import java.util.stream.Stream;
+
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
 
 /**
  * Topics this service consumes or produces, created at startup if missing (KafkaAdmin). The
@@ -24,6 +27,14 @@ public class KafkaTopicsConfig {
 	@Bean
 	NewTopic wikipediaContentDlt(TangentProperties props) {
 		return TopicBuilder.name(props.topics().wikipediaContent() + "-dlt").partitions(PARTITIONS).build();
+	}
+
+	@Bean
+	KafkaAdmin.NewTopics mediaContentTopics(TangentProperties props) {
+		return new KafkaAdmin.NewTopics(props.topics().mediaContentTopics().stream()
+			.flatMap(t -> Stream.of(t, t + "-dlt"))
+			.map(t -> TopicBuilder.name(t).partitions(PARTITIONS).build())
+			.toArray(NewTopic[]::new));
 	}
 
 	@Bean

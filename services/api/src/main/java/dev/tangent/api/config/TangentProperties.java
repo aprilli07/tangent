@@ -1,12 +1,24 @@
 package dev.tangent.api.config;
 
+import java.util.Arrays;
+import java.util.List;
+
 import dev.tangent.api.trail.TrailScoring;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "tangent")
 public record TangentProperties(String mlBaseUrl, Topics topics, Trails trails) {
 
-	public record Topics(String userEvents, String wikipediaContent) {
+	/**
+	 * @param mediaContent comma-separated topics of non-Wikipedia sources (papers, museum objects,
+	 *        videos) that ContentLoader stores in content_items
+	 */
+	public record Topics(String userEvents, String wikipediaContent, String mediaContent) {
+
+		public List<String> mediaContentTopics() {
+			return mediaContent == null || mediaContent.isBlank() ? List.of()
+					: Arrays.stream(mediaContent.split(",")).map(String::trim).filter(t -> !t.isEmpty()).toList();
+		}
 	}
 
 	/**

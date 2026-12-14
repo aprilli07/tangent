@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -22,6 +22,9 @@ topics:        ## Create Kafka topics used by the pipeline
 
 trail-stats:   ## Trails started and completed per device, from user events
 	docker compose exec -T redpanda rpk topic consume user.events -o :end -f '%v\n' | python3 pipelines/offline/trail_stats.py
+
+openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
+	cd services/ingest && uv run python -u -m tangent_ingest openalex
 
 api:           ## Run the Spring Boot API on the host (needs `make up`)
 	cd services/api && ./gradlew bootRun

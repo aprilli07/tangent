@@ -153,6 +153,10 @@ class _Retry(Exception):
 class Http:
     """JSON GETs through one rate limiter, with retries and request counts."""
 
+    # A Retry-After longer than this means a quota ran out (OpenAlex resets daily): stop with the
+    # checkpoint saved rather than sleep for hours.
+    MAX_WAIT_SECONDS = 300
+
     def __init__(self, client: httpx.AsyncClient, limiter: RateLimiter, metrics: Metrics, attempts: int = 6,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
         self.client, self.limiter, self.metrics = client, limiter, metrics
@@ -178,6 +182,9 @@ class Http:
                     raise _Retry(wait, "source busy")
                 return data
             except (_Retry, httpx.TransportError) as e:
+                if isinstance(e, _Retry) and e.after > self.MAX_WAIT_SECONDS:
+                    raise Fatal(f"{url} asks to wait {e.after / 3600:.1f} h (quota used up?): "
+                                "progress is saved, re-run later") from e
                 if attempt == self.attempts - 1:
                     raise httpx.HTTPError(f"gave up after {self.attempts} attempts: {e!r}") from e
                 self.metrics.retries += 1

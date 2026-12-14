@@ -43,8 +43,11 @@ tangent:
   topics:
     user-events: user.events
     wikipedia-content: raw.content.wikipedia
+    media-content: raw.content.openalex   # comma-separated, no spaces; each gets a -dlt twin
   loaders:
     summary:
+      enabled: true
+    content:
       enabled: true
   trails:
     in-memory: true       # snapshot of graph + features in RAM (~190 MB); Postgres serves while it loads

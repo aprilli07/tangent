@@ -114,7 +114,7 @@ Timeline assumes part-time work around co-op. Each phase ends with something usa
 | # | Task | Details | Done when |
 |---|---|---|---|
 | 2.1 ✅ | Connector framework | Base class: fetch → normalize to `ContentNode` → produce; retries, rate limits, checkpoints, metrics | New connector = one file + tests **Done:** `tangent_ingest/connector.py` + `python -m tangent_ingest <source>`; Wikipedia moved onto it (old checkpoints still resume); a source is found by its file name, so a new one is `sources/<name>.py` + a test |
-| 2.2 | OpenAlex connector | Top-cited works per concept area; abstract (where licensed), year, authors, citations | 20K+ papers ingested |
+| 2.2 ✅ | OpenAlex connector | Top-cited works per concept area; abstract (where licensed), year, authors, citations | 20K+ papers ingested **Done:** 24,999 papers, 250 of 252 subfields, in 254 requests (~$0.03, no key); 1,588 with openly licensed abstracts; stored in `content_items` by the API's ContentLoader (V8 adds `description`) |
 | 2.3 | Museum connectors | Smithsonian Open Access (CC0 only) + Met API (`isPublicDomain`) | 20K+ objects with images |
 | 2.4 | YouTube connector | Nightly batch search for popular concepts within the 10K units/day quota; embed-only; store IDs + metadata only | Videos for top 2K concepts |
 | 2.5 | Entity linker | Candidates via pg_trgm on titles/aliases (from Wikidata) → embedding rerank → LLM fallback for ambiguous cases; consumer `raw.content.*` → `content.linked` → `content_concepts` | Running continuously off Kafka |
