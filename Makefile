@@ -30,13 +30,13 @@ ml:            ## Run the FastAPI ML service on the host
 	cd services/ml && uv run uvicorn tangent_ml.main:app --reload --port 8000
 
 ingest-wiki:   ## Fetch Wikipedia summaries for a few seed titles into Kafka
-	cd services/ingest && uv run python -m tangent_ingest.wikipedia --titles "Silk Road" "Bloom filter" "Byzantine Empire"
+	cd services/ingest && uv run python -m tangent_ingest wikipedia --titles "Silk Road" "Bloom filter" "Byzantine Empire"
 
 backfill:      ## Fetch summaries for every concept without one (resumable; needs `make api` running)
-	cd services/ingest && uv run python -u -m tangent_ingest.backfill
+	cd services/ingest && uv run python -u -m tangent_ingest wikipedia
 
 backfill-descriptions: ## Fetch Wikipedia short descriptions (trail categories) for concepts without one
-	cd services/ingest && uv run python -u -m tangent_ingest.backfill --missing description
+	cd services/ingest && uv run python -u -m tangent_ingest wikipedia --missing description
 
 clickstream:   ## Download one month of English clickstream and build edges (see pipelines/offline/README.md)
 	cd pipelines/offline && uv run python build_clickstream_graph.py
