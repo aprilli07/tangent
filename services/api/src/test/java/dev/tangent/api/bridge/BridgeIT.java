@@ -13,9 +13,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-/** The ML service points at a closed port here, as when it isn't running. */
+/**
+ * The ML service points at a closed port here, as when it isn't running. The properties match
+ * TrailRepositoryIT's exactly so both share one Spring context, and one set of containers, in CI.
+ */
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "tangent.ml-base-url=http://localhost:1")
+@SpringBootTest(properties = { "tangent.ml-base-url=http://localhost:1", "tangent.trails.in-memory=false" })
 class BridgeIT {
 
 	@Autowired

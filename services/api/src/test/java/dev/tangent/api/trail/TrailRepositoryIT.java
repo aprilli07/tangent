@@ -15,7 +15,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-/** The ML service points at a closed port, so bridges stay pending and nothing calls out. */
+/**
+ * The ML service points at a closed port, so bridges stay pending and nothing calls out. Keep the
+ * properties identical to BridgeIT's: each distinct set starts its own context with its own Kafka,
+ * Postgres and Redis containers, and a third set of those timed out on the CI runner.
+ */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = { "tangent.ml-base-url=http://localhost:1", "tangent.trails.in-memory=false" })
 class TrailRepositoryIT {
