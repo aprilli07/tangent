@@ -49,6 +49,12 @@ class WikipediaConnector(Connector):
         self.page_size = args.page
         self._conn = None
 
+    def headers(self) -> dict[str, str]:
+        # Wikimedia asks for a contact in the User-Agent. It goes to Wikimedia only, not to every
+        # source, and the .env.example placeholder counts as unset.
+        ua = os.getenv("WIKIMEDIA_USER_AGENT", "")
+        return super().headers() if not ua or "set-your-contact-here" in ua else {"User-Agent": ua}
+
     def checkpoint_name(self) -> str | None:
         if self.args.titles:
             return None

@@ -36,7 +36,6 @@ import httpx
 from .models import ContentNode
 
 STATE_DIR = Path(__file__).resolve().parents[1] / ".state"
-# Wikimedia rejects agents without a contact URL or address; set WIKIMEDIA_USER_AGENT to your own.
 DEFAULT_USER_AGENT = "TangentDev/0.1 (local development; https://github.com/) httpx"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
@@ -135,13 +134,17 @@ class RateLimiter:
         self._lock = asyncio.Lock()
         self._clock, self._sleep = clock, sleep
 
+    def pause(self, seconds: float) -> None:
+        """Hold every caller back, not just the one that was refused."""
+        self._next = max(self._next, self._clock() + seconds)
+
     async def wait(self) -> None:
+        # One caller at a time, re-checking after each sleep: a pause then also holds requests that
+        # were already queued, instead of letting them through on the schedule they were given.
         async with self._lock:
-            now = self._clock()
-            delay = self._next - now
-            self._next = max(now, self._next) + self._interval
-        if delay > 0:
-            await self._sleep(delay)
+            while (delay := self._next - self._clock()) > 0:
+                await self._sleep(delay)
+            self._next = self._clock() + self._interval
 
 
 class _Retry(Exception):
@@ -156,11 +159,13 @@ class Http:
     # A Retry-After longer than this means a quota ran out (OpenAlex resets daily): stop with the
     # checkpoint saved rather than sleep for hours.
     MAX_WAIT_SECONDS = 300
+    BLOCK_PAUSE_SECONDS = 30
 
     def __init__(self, client: httpx.AsyncClient, limiter: RateLimiter, metrics: Metrics, attempts: int = 6,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
         self.client, self.limiter, self.metrics = client, limiter, metrics
         self.attempts, self._sleep = attempts, sleep
+        self.blocks_are_temporary = False  # see Connector.blocks_are_temporary
 
     async def get_json(self, url: str, params: dict | None = None,
                        retry_after: Callable[[Any], float | None] | None = None) -> Any:
@@ -171,6 +176,9 @@ class Http:
             self.metrics.requests += 1
             try:
                 resp = await self.client.get(url, params=params)
+                if resp.status_code == 403 and self.blocks_are_temporary and attempt < self.attempts - 1:
+                    self.limiter.pause(self.BLOCK_PAUSE_SECONDS)
+                    raise _Retry(0, "HTTP 403")
                 if resp.status_code in (401, 403):
                     raise Fatal(f"{resp.status_code} from {resp.url.host}: check the API key or User-Agent")
                 if resp.status_code in RETRY_STATUSES:
@@ -206,6 +214,9 @@ class Connector(ABC):
     source: ClassVar[str]  # names the Kafka topic: raw.content.<source>
     rps: ClassVar[float] = 5  # default politeness; --rps overrides
     page_size: ClassVar[int] = 1000  # records per checkpoint
+    # True for a keyless source whose firewall answers 403 when it wants less traffic: pause all
+    # requests and retry, and stop the run if it keeps refusing.
+    blocks_are_temporary: ClassVar[bool] = False
 
     def __init__(self, args: argparse.Namespace):
         self.args = args
@@ -216,8 +227,7 @@ class Connector(ABC):
         """Source-specific CLI options."""
 
     def headers(self) -> dict[str, str]:
-        ua = os.getenv("INGEST_USER_AGENT") or os.getenv("WIKIMEDIA_USER_AGENT") or DEFAULT_USER_AGENT
-        return {"User-Agent": ua}
+        return {"User-Agent": os.getenv("INGEST_USER_AGENT") or DEFAULT_USER_AGENT}
 
     def checkpoint_name(self) -> str | None:
         """File name under .state/, or None for a one-off run that should not resume."""
@@ -299,6 +309,7 @@ async def run(connector: Connector, sink: Sink, *, limit: int | None = None, res
     limiter = RateLimiter(rps or connector.rps)
     async with httpx.AsyncClient(headers=connector.headers(), timeout=30, follow_redirects=True) as client:
         connector.http = Http(client, limiter, metrics)
+        connector.http.blocks_are_temporary = connector.blocks_are_temporary
         await connector.open()
         try:
             while limit is None or metrics.fetched < limit:

@@ -11,11 +11,26 @@ import argparse
 import asyncio
 import importlib
 import inspect
+import os
 import pkgutil
 import sys
+from pathlib import Path
 
 from . import sources
-from .connector import Connector, KafkaSink, PrintSink, run
+from .connector import Connector, Fatal, KafkaSink, PrintSink, run
+
+REPO_ENV = Path(__file__).resolve().parents[3] / ".env"
+
+
+def load_env(path: Path) -> None:
+    """Read KEY=value lines from the repo's .env; variables already set win, empty ones are ignored."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        name, sep, value = line.strip().partition("=")
+        value = value.strip().strip("\"'")
+        if sep and value and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value)
 
 
 def available() -> list[str]:
@@ -49,8 +64,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--dry-run", action="store_true", help="fetch and print a few, don't produce or checkpoint")
     cls.add_arguments(parser)
     args = parser.parse_args(argv[1:])
+    load_env(REPO_ENV)
     sink = PrintSink() if args.dry_run else KafkaSink()
-    asyncio.run(run(cls(args), sink, limit=args.limit, restart=args.restart, save=not args.dry_run, rps=args.rps))
+    try:
+        asyncio.run(run(cls(args), sink, limit=args.limit, restart=args.restart, save=not args.dry_run, rps=args.rps))
+    except Fatal as e:
+        raise SystemExit(f"{argv[0]}: {e}") from None
 
 
 if __name__ == "__main__":

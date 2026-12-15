@@ -170,19 +170,48 @@ def test_does_not_retry_what_retrying_cannot_fix(status, error):
     assert metrics.requests == 1
 
 
+class FakeTime:
+    def __init__(self):
+        self.now = 100.0
+
+    def clock(self):
+        return self.now
+
+    async def sleep(self, seconds):
+        await asyncio.sleep(0)  # let the others run, as a real sleep would
+        self.now += seconds
+
+
 def test_rate_limiter_spaces_concurrent_requests():
-    now, slept = [100.0], []
+    time, sent = FakeTime(), []
+    limiter = RateLimiter(4, clock=time.clock, sleep=time.sleep)
 
-    async def sleep(s):
-        slept.append(s)
-
-    limiter = RateLimiter(4, clock=lambda: now[0], sleep=sleep)
+    async def request():
+        await limiter.wait()
+        sent.append(time.now)
 
     async def burst():
-        await asyncio.gather(*(limiter.wait() for _ in range(4)))
+        await asyncio.gather(*(request() for _ in range(4)))
 
     asyncio.run(burst())
-    assert slept == [0.25, 0.5, 0.75]  # the first goes now, then one every 1/rps seconds
+    assert sent == [100.0, 100.25, 100.5, 100.75]  # the first goes now, then one every 1/rps seconds
+
+
+def test_a_pause_also_holds_requests_already_queued():
+    time, sent = FakeTime(), []
+    limiter = RateLimiter(4, clock=time.clock, sleep=time.sleep)
+
+    async def request():
+        await limiter.wait()
+        sent.append(time.now)
+        if len(sent) == 2:
+            limiter.pause(30)  # the second request is refused while two more wait their turn
+
+    async def burst():
+        await asyncio.gather(*(request() for _ in range(4)))
+
+    asyncio.run(burst())
+    assert sent == [100.0, 100.25, 130.25, 130.5]
 
 
 def test_a_source_is_found_by_its_file_name():
@@ -197,3 +226,19 @@ def test_a_quota_reset_hours_away_stops_the_run_instead_of_sleeping():
     with pytest.raises(Fatal, match="2.9 h"):
         asyncio.run(http.get_json("https://example.org/x"))
     assert waits == [] and metrics.requests == 1
+
+
+def test_a_firewall_block_pauses_everyone_then_stops_the_run_if_it_lasts():
+    answers = iter([httpx.Response(403), httpx.Response(200, json={"ok": True})])
+    http, metrics, _ = http_with(lambda _req: next(answers))
+    http.blocks_are_temporary = True
+    paused = []
+    http.limiter.pause = paused.append
+    assert asyncio.run(http.get_json("https://example.org/x")) == {"ok": True}
+    assert paused == [30] and metrics.retries == 1
+
+    http, metrics, _ = http_with(lambda _req: httpx.Response(403))
+    http.blocks_are_temporary = True
+    with pytest.raises(Fatal, match="403"):
+        asyncio.run(http.get_json("https://example.org/x"))
+    assert metrics.requests == 3
