@@ -14,7 +14,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts
 | `apps/mobile` | One Expo (React Native, TypeScript) app for **iOS, Android and web**: trail cards, events |
 | `services/api` | Java 25 + Spring Boot 4: trails (beam search), concept search, event ingestion to Kafka, Flyway schema |
 | `services/ml` | Python FastAPI: embeddings, bridge text via OpenRouter, (later) ranker + knowledge model |
-| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia done; OpenAlex, museums, YouTube next |
+| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia and OpenAlex done; museums, YouTube next |
 | `pipelines/offline` | DuckDB batch jobs: clickstream → concept graph (done), embeddings, trail pool, ranker training |
 | `infra` | Postgres init; Terraform for AWS goes in `infra/terraform` at launch |
 | `evals` | Labeled sets for entity linking and bridge faithfulness |
@@ -113,6 +113,16 @@ live only in Redpanda, which `make topics` sets to keep them indefinitely.
 ```bash
 make trail-stats   # trails started and completed per device
 ```
+
+### Papers
+
+`make openalex` (with `make api` running) fetches the 100 most-cited English papers in each of
+OpenAlex's 252 research areas, from art history to machine learning: about 25K papers in 254
+requests, under 3 minutes. The API's ContentLoader stores them in `content_items`. Abstracts are
+kept only when openly licensed (CC BY, BY-SA, CC0: about 6%); every paper has a one-line
+description ("Article (1975) by Laura Mulvey in Screen, cited 11,671 times") and its year,
+authors, citations, topic and OpenAlex's Wikidata tags in `raw.meta`. The tags are hints for the
+entity linker (task 2.5), not links: they come from a retired classifier.
 
 ## Tests
 

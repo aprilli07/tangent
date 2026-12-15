@@ -190,3 +190,10 @@ def test_a_source_is_found_by_its_file_name():
     assert load("wikipedia").source == "wikipedia"
     with pytest.raises(SystemExit, match="unknown source"):
         load("nope")
+
+
+def test_a_quota_reset_hours_away_stops_the_run_instead_of_sleeping():
+    http, metrics, waits = http_with(lambda _req: httpx.Response(429, headers={"retry-after": "10563"}))
+    with pytest.raises(Fatal, match="2.9 h"):
+        asyncio.run(http.get_json("https://example.org/x"))
+    assert waits == [] and metrics.requests == 1
