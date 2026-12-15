@@ -14,7 +14,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts
 | `apps/mobile` | One Expo (React Native, TypeScript) app for **iOS, Android and web**: trail cards, events |
 | `services/api` | Java 25 + Spring Boot 4: trails (beam search), concept search, event ingestion to Kafka, Flyway schema |
 | `services/ml` | Python FastAPI: embeddings, bridge text via OpenRouter, (later) ranker + knowledge model |
-| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia and OpenAlex done; museums, YouTube next |
+| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia, OpenAlex, the Met and the Smithsonian done; YouTube next |
 | `pipelines/offline` | DuckDB batch jobs: clickstream → concept graph (done), embeddings, trail pool, ranker training |
 | `infra` | Postgres init; Terraform for AWS goes in `infra/terraform` at launch |
 | `evals` | Labeled sets for entity linking and bridge faithfulness |
@@ -123,6 +123,17 @@ kept only when openly licensed (CC BY, BY-SA, CC0: about 6%); every paper has a 
 description ("Article (1975) by Laura Mulvey in Screen, cited 11,671 times") and its year,
 authors, citations, topic and OpenAlex's Wikidata tags in `raw.meta`. The tags are hints for the
 entity linker (task 2.5), not links: they come from a retired classifier.
+
+### Museum objects
+
+`make museums` (with `make api` running) adds CC0 objects with images to `content_items`:
+
+- **Smithsonian** (~4 min): a set number from each of 12 museums, one object per title. Needs a free
+  key from https://api.data.gov/signup as `SMITHSONIAN_API_KEY` in `.env`. Curators' text is kept
+  when the record itself is CC0, not just its image.
+- **The Met** (~1.5 h, no key): every highlight, then 200 from each department, public domain only.
+  Its firewall refuses more than about one request a second, whatever the docs say. Ctrl-C and
+  re-run to resume. Its Wikidata ids for the object, artist and subjects are kept as linker hints.
 
 ## Tests
 

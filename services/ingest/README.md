@@ -45,5 +45,11 @@ class ExampleConnector(Connector):
 Test `normalize` on saved sample responses, and `fetch_page` with `httpx.MockTransport` if its
 paging is tricky; `tests/test_connector.py` already covers retries, limits and checkpoints.
 
-Wikimedia rejects requests without a contact in the User-Agent: set `WIKIMEDIA_USER_AGENT` (or
-`INGEST_USER_AGENT` for every source) in your environment to `AppName/version (your contact)`.
+Connectors read the repo's `.env`; variables already set in the shell win. Send API keys in a
+header (see `smithsonian.py`) so they never appear in a logged URL. If a keyless source answers 403
+when it wants less traffic, set `blocks_are_temporary = True`: every request pauses 30 s and
+retries, and the run stops if the refusals last.
+
+Wikimedia asks for a contact in the User-Agent: set `WIKIMEDIA_USER_AGENT` to
+`AppName/version (your contact)`. It is sent to Wikimedia only; `INGEST_USER_AGENT` applies to
+every source.

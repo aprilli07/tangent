@@ -43,7 +43,7 @@ tangent:
   topics:
     user-events: user.events
     wikipedia-content: raw.content.wikipedia
-    media-content: raw.content.openalex   # comma-separated, no spaces; each gets a -dlt twin
+    media-content: raw.content.openalex,raw.content.met,raw.content.smithsonian   # comma-separated, no spaces; each gets a -dlt twin
   loaders:
     summary:
       enabled: true
