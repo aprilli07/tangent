@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Consumes the media topics (tangent.topics.media-content: papers now, museum objects and videos
- * next) into content_items. Failures are retried, then parked on "<topic>-dlt".
+ * Consumes the media topics (tangent.topics.media-content: papers, museum objects and
+ * videos) into content_items. Failures are retried, then parked on "<topic>-dlt".
  */
 @Component
 @ConditionalOnProperty(name = "tangent.loaders.content.enabled", havingValue = "true", matchIfMissing = true)

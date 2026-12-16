@@ -116,7 +116,7 @@ Timeline assumes part-time work around co-op. Each phase ends with something usa
 | 2.1 ✅ | Connector framework | Base class: fetch → normalize to `ContentNode` → produce; retries, rate limits, checkpoints, metrics | New connector = one file + tests **Done:** `tangent_ingest/connector.py` + `python -m tangent_ingest <source>`; Wikipedia moved onto it (old checkpoints still resume); a source is found by its file name, so a new one is `sources/<name>.py` + a test |
 | 2.2 ✅ | OpenAlex connector | Top-cited works per concept area; abstract (where licensed), year, authors, citations | 20K+ papers ingested **Done:** 24,999 papers, 250 of 252 subfields, in 254 requests (~$0.03, no key); 1,588 with openly licensed abstracts; stored in `content_items` by the API's ContentLoader (V8 adds `description`) |
 | 2.3 ✅ | Museum connectors | Smithsonian Open Access (CC0 only) + Met API (`isPublicDomain`) | 20K+ objects with images **Done:** 20,539 CC0 objects, all with an image URL and a one-line description: 16,401 from 12 Smithsonian museums (7,302 with curators' text) and 4,138 from the Met, whose firewall allows about 1 request/s |
-| 2.4 | YouTube connector | Nightly batch search for popular concepts within the 10K units/day quota; embed-only; store IDs + metadata only | Videos for top 2K concepts |
+| 2.4 🟡 | YouTube connector | List uploads of hand-picked channels (search is capped at 100 calls/day); embed-only; metadata only, refreshed within 30 days | Videos for top 2K concepts **So far:** 112,281 videos from 188 channels for ~7,500 units, $0; a video title names 1,237 of the top 2,000 concepts (62%), 920 of them in three or more videos (`make video-coverage`). **Left:** once the linker (2.5) shows the real gaps, fill them with the 100 daily searches |
 | 2.5 | Entity linker | Candidates via pg_trgm on titles/aliases (from Wikidata) → embedding rerank → LLM fallback for ambiguous cases; consumer `raw.content.*` → `content.linked` → `content_concepts` | Running continuously off Kafka |
 | 2.6 | Linker eval set | 300 hand-labeled items across sources in `evals/entity_linking/` | Precision ≥ 0.85, recall ≥ 0.70 reported in README |
 | 2.7 | Mixed-media trails | Trail assembly picks the best attached item per step; constraint ≥ 2 media types per trail | Example trails in README with screenshots |
@@ -218,7 +218,7 @@ Never commit keys; never reuse keys from other projects.
 | 8 GB laptop | 200K concepts locally, Docker capped at 4 GB, stop stack when idle (`make down`) |
 | Disk space (~45 GB free) | Keep `pipelines/offline/data` pruned; DuckDB temp capped at 10 GB |
 | Bridge hallucination | Grounded prompt, NO_CONNECTION escape, faithfulness eval, user reports |
-| YouTube quota | Nightly batches for popular concepts, cache IDs |
+| YouTube quota | List channel uploads instead of searching; own cap of 8K units/day; refresh monthly (30-day storage limit) |
 | Licensing | Show CC0 / CC BY(-SA) with attribution; embed or link everything else |
 | Cold start | Onboarding swipes + popularity priors + trending trails |
 | Losing the code | Push to GitHub before anything else |

@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -29,6 +29,16 @@ openalex:      ## Most-cited papers per research area into content_items (~25K, 
 museums:       ## CC0 museum objects with images into content_items (needs `make api`, SMITHSONIAN_API_KEY in .env)
 	cd services/ingest && uv run python -u -m tangent_ingest met
 	cd services/ingest && uv run python -u -m tangent_ingest smithsonian
+
+youtube:       ## Video details from 188 channels into content_items (~25 min; needs `make api`, YOUTUBE_API_KEY in .env)
+	cd services/ingest && uv run python -u -m tangent_ingest youtube
+
+youtube-refresh: ## Fetch the videos again, then drop rows not refreshed for 30 days (YouTube's storage limit)
+	cd services/ingest && uv run python -u -m tangent_ingest youtube --restart
+	docker compose exec -T postgres psql -U tangent -d tangent -c "DELETE FROM content_items WHERE source = 'youtube' AND (raw->>'fetched_at')::timestamptz < now() - interval '30 days'"
+
+video-coverage: ## How many of the top 2,000 concepts are named in a video's title
+	cd pipelines/offline && uv run python video_coverage.py
 
 api:           ## Run the Spring Boot API on the host (needs `make up`)
 	cd services/api && ./gradlew bootRun
