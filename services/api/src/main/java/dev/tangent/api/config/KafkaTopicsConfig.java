@@ -38,6 +38,13 @@ public class KafkaTopicsConfig {
 	}
 
 	@Bean
+	KafkaAdmin.NewTopics contentLinkedTopics(TangentProperties props) {
+		String topic = props.topics().contentLinked();
+		return new KafkaAdmin.NewTopics(TopicBuilder.name(topic).partitions(PARTITIONS).build(),
+				TopicBuilder.name(topic + "-dlt").partitions(PARTITIONS).build());
+	}
+
+	@Bean
 	NewTopic userEventsTopic(TangentProperties props) {
 		return TopicBuilder.name(props.topics().userEvents()).partitions(PARTITIONS).build();
 	}

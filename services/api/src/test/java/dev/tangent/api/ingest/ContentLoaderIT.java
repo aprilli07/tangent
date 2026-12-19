@@ -10,6 +10,7 @@ import java.util.Map;
 
 import dev.tangent.api.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -29,6 +30,9 @@ class ContentLoaderIT {
 
 	@Autowired
 	KafkaTemplate<String, String> kafka;
+
+	@Autowired
+	ContentLinkWriter links;
 
 	private static final String PAPER = """
 			{"source":"openalex","external_id":"W%s","kind":"paper","title":"Long Short-Term Memory",
@@ -87,5 +91,57 @@ class ContentLoaderIT {
 		await().atMost(Duration.ofSeconds(30))
 			.until(() -> jdbc.queryForObject("SELECT count(*) FROM content_items WHERE external_id = 'W900102'",
 					Integer.class) == 1);
+	}
+
+	private long concept(String title) {
+		return jdbc.queryForObject("""
+				INSERT INTO concepts (title) VALUES (?)
+				ON CONFLICT (title) DO UPDATE SET title = EXCLUDED.title RETURNING id""", Long.class, title);
+	}
+
+	private List<Map<String, Object>> linksOf(String externalId) {
+		return jdbc.queryForList("""
+				SELECT c.title, cc.method FROM content_concepts cc JOIN concepts c ON c.id = cc.concept_id
+				JOIN content_items i ON i.id = cc.content_id WHERE i.external_id = ? ORDER BY c.title""", externalId);
+	}
+
+	@Test
+	void replacesLinkerLinksButKeepsTheSourcesOwn() {
+		String json = PAPER.formatted("900103", "null");
+		writer.apply(message(json), json);
+		long lstm = concept("Long short-term memory");
+		long rnn = concept("Recurrent neural network");
+		long own = concept("Own link (test)");
+		jdbc.update("""
+				INSERT INTO content_concepts (content_id, concept_id, confidence, method)
+				SELECT id, ?, 1, 'source' FROM content_items WHERE external_id = 'W900103'""", own);
+
+		var first = new ContentLinkMessage("openalex", "W900103", List.of(
+				new ContentLinkMessage.Link(lstm, 0.9, "title"), new ContentLinkMessage.Link(rnn, 0.6, "embedding"),
+				new ContentLinkMessage.Link(-1, 0.9, "title")));
+		assertThat(links.apply(first)).isEqualTo(2); // the unknown concept is dropped
+		links.apply(new ContentLinkMessage("openalex", "W900103", List.of(new ContentLinkMessage.Link(lstm, 0.9, "title"))));
+
+		assertThat(linksOf("W900103")).extracting(r -> r.get("title") + "/" + r.get("method"))
+			.containsExactly("Long short-term memory/title", "Own link (test)/source");
+	}
+
+	@Test
+	void aLinkBeforeItsItemIsRetriedAndMalformedOnesAreRejected() {
+		assertThatThrownBy(() -> links.apply(new ContentLinkMessage("openalex", "W-missing", List.of())))
+			.isInstanceOf(TransientDataAccessResourceException.class);
+		assertThatThrownBy(() -> links.apply(new ContentLinkMessage(" ", "W1", List.of())))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void consumesLinksFromKafka() {
+		String json = PAPER.formatted("900104", "null");
+		writer.apply(message(json), json);
+		long lstm = concept("Long short-term memory");
+		kafka.send("content.linked", "openalex:W900104", """
+				{"source":"openalex","external_id":"W900104","links":[{"concept_id":%d,"confidence":0.8,
+				 "method":"title","similarity":0.77}],"linker":"test"}""".formatted(lstm));
+		await().atMost(Duration.ofSeconds(30)).until(() -> linksOf("W900104").size() == 1);
 	}
 }

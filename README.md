@@ -146,9 +146,33 @@ music ones, since most widely read topics are people and films. It needs `YOUTUB
   channels (2 units per 50 videos) instead of searching. A run stops at 8,000 units a day, counted
   in `services/ingest/.state/youtube-units.json`; re-run the next day to resume.
 - **30 days:** YouTube doesn't allow keeping its data longer without a refresh. Run
-  `make youtube-refresh` at least monthly; it also deletes rows that are no longer served.
+  `make youtube-refresh` at least monthly; it then deletes any video not refreshed in the last
+  30 days.
 - **Coverage:** `make video-coverage` reports how many of the top 2,000 concepts a video title names:
   62% with the current 112K videos.
+
+### Linking content to concepts
+
+`make linker` (with `make api` running) reads every source topic except Wikipedia's and decides
+which concepts each paper, object or video is about; the API stores the links in
+`content_concepts`. It keeps running and links new items as connectors produce them. First run
+`make aliases` once, so the linker knows other names for concepts ("JFK", "Farrokh Bulsara").
+
+For each item it looks for concept names (titles and Wikidata aliases) in its title, makers,
+subjects and tags, takes the Wikidata ids its source gave (the Met's artists), and adds the
+concepts whose embeddings are nearest the item's. Each candidate needs a minimum similarity
+between the item's embedding and the concept's, set by the evidence: lower for a person's full
+name in a title, higher for a common word like "Blood", highest for meaning alone. A name several
+concepts share goes to the closest. `make linker-sample` prints decisions to read.
+
+Items whose best candidates fall just short go unlinked, unless `LINKER_LLM=true` in `.env` lets an
+LLM pick among them (about $0.00003 per item). Restart the linker after `make embed` or
+`make aliases`, since it loads concepts when it starts.
+
+First full run: half of the 158K items got at least one concept, 31,757 concepts have content,
+and about 55 of 60 random links read right. Video tags are not used (uploaders paste the same
+keywords on every video), nor are names in a fifth or more of a channel's titles ("Hot Ones",
+"Weekend Update"): they name the show, not the topic.
 
 ## Tests
 
