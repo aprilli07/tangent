@@ -24,7 +24,7 @@ or `.web.tsx` files. The internal eval/A-B dashboard is a hidden admin route in 
 | Wikipedia Clickstream | Edge weights (real navigation) | Not shown |
 | Pageviews API, EventStreams | Popularity, trending | Badges |
 | Wikidata | Shared spine (QIDs), typed edges | Facts, CC0 |
-| YouTube Data API | Video cards | Embed only; 10k units/day quota, so attach nightly and cache |
+| YouTube Data API | Video cards | Embed only; 10k units/day quota, so list channels instead of searching; refresh within 30 days |
 | OpenAlex | Paper cards | Metadata CC0, link out |
 | Smithsonian Open Access, Met API | Object/art cards | CC0 items only |
 

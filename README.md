@@ -14,7 +14,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts
 | `apps/mobile` | One Expo (React Native, TypeScript) app for **iOS, Android and web**: trail cards, events |
 | `services/api` | Java 25 + Spring Boot 4: trails (beam search), concept search, event ingestion to Kafka, Flyway schema |
 | `services/ml` | Python FastAPI: embeddings, bridge text via OpenRouter, (later) ranker + knowledge model |
-| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia, OpenAlex, the Met and the Smithsonian done; YouTube next |
+| `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia, OpenAlex, the Met, the Smithsonian and YouTube done |
 | `pipelines/offline` | DuckDB batch jobs: clickstream → concept graph (done), embeddings, trail pool, ranker training |
 | `infra` | Postgres init; Terraform for AWS goes in `infra/terraform` at launch |
 | `evals` | Labeled sets for entity linking and bridge faithfulness |
@@ -134,6 +134,21 @@ entity linker (task 2.5), not links: they come from a retired classifier.
 - **The Met** (~1.5 h, no key): every highlight, then 200 from each department, public domain only.
   Its firewall refuses more than about one request a second, whatever the docs say. Ctrl-C and
   re-run to resume. Its Wikidata ids for the object, artist and subjects are kept as linker hints.
+
+### Videos
+
+`make youtube` (with `make api` running) adds video details to `content_items`: the newest 1,000
+uploads of 188 hand-picked channels (4,000 for 13 interview and trailer ones), educational ones plus official film, TV, sport and
+music ones, since most widely read topics are people and films. It needs `YOUTUBE_API_KEY` in
+`.env`; no billing account. Only public, embeddable videos of 90 seconds or more are kept.
+
+- **Quota:** YouTube allows 100 searches a day but 10,000 units of other calls, so this lists
+  channels (2 units per 50 videos) instead of searching. A run stops at 8,000 units a day, counted
+  in `services/ingest/.state/youtube-units.json`; re-run the next day to resume.
+- **30 days:** YouTube doesn't allow keeping its data longer without a refresh. Run
+  `make youtube-refresh` at least monthly; it also deletes rows that are no longer served.
+- **Coverage:** `make video-coverage` reports how many of the top 2,000 concepts a video title names:
+  62% with the current 112K videos.
 
 ## Tests
 
