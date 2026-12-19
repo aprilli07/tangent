@@ -153,7 +153,16 @@ def person_name(name: str) -> str:
         else name
 
 
-def decide(item: Item, vector: np.ndarray, index: ConceptIndex) -> Decision:
+@dataclass
+class Scored:
+    row: int
+    evidence: str
+    similarity: float
+    bar: float  # the similarity this evidence needs
+
+
+def scored(item: Item, vector: np.ndarray, index: ConceptIndex) -> list[Scored]:
+    """Every candidate concept for the item, with its similarity and the bar it must clear."""
     found = candidates(item, index)
     sims = index.vectors @ vector
     nearest = min(NEAREST, len(sims) - 1)
@@ -165,15 +174,19 @@ def decide(item: Item, vector: np.ndarray, index: ConceptIndex) -> Decision:
         if name is not None and ((prev := best_per_name.get(name)) is None or sims[r] > prev[0]):
             best_per_name[name] = (float(sims[r]), r)
     keep = {r for _, r in best_per_name.values()}
+    return [Scored(r, evidence, float(sims[r]), THRESHOLDS[evidence]) for r, (evidence, name) in found.items()
+            if (name is None or r in keep) and index.vectors[r].any()]
+
+
+def decide(item: Item, vector: np.ndarray, index: ConceptIndex) -> Decision:
     links, ambiguous = [], []
-    for r, (evidence, name) in found.items():
-        if name is not None and r not in keep:
-            continue
-        sim, bar = float(sims[r]), THRESHOLDS[evidence]
-        link = Link(int(index.ids[r]), index.titles[r], confidence(sim, bar), evidence, round(sim, 3))
-        if index.vectors[r].any() and sim >= bar:
+    for c in scored(item, vector, index):
+        r = c.row
+        link = Link(int(index.ids[r]), index.titles[r], confidence(c.similarity, c.bar), c.evidence,
+                    round(c.similarity, 3))
+        if c.similarity >= c.bar:
             links.append(link)
-        elif index.vectors[r].any() and sim >= bar - AMBIGUOUS_BAND:
+        elif c.similarity >= c.bar - AMBIGUOUS_BAND:
             ambiguous.append(link)
     links.sort(key=lambda link: (-link.confidence, -link.similarity))
     return Decision(links[:MAX_LINKS], sorted(ambiguous, key=lambda link: -link.similarity)[:MAX_LINKS])

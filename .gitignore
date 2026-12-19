@@ -17,3 +17,6 @@ pipelines/offline/data/
 
 # backfill checkpoints
 .state/
+
+# Labelling sheets hold item titles and descriptions (YouTube's terms: no long-term copies); only ids go in git
+evals/**/*.xlsx
