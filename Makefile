@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases linker linker-sample loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases linker linker-sample linker-evalset linker-eval loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -48,6 +48,12 @@ linker:        ## Link papers, objects and videos to concepts as they arrive (ne
 
 linker-sample: ## Print the linker's decisions for 30 random stored items (SOURCE=youtube to pick one)
 	cd services/ml && uv run --extra models python -m tangent_ml.linker.sample $(if $(SOURCE),--source $(SOURCE))
+
+linker-evalset: ## Sample 300 items to hand-label → evals/entity_linking/labels-2.6.xlsx (once)
+	cd services/ml && uv run --extra models python -m tangent_ml.linker.evalset build
+
+linker-eval:   ## Score the linker against the filled labels sheet → evals/entity_linking/results-2.6.md
+	cd services/ml && uv run --extra models python -m tangent_ml.linker.evalset score
 
 api:           ## Run the Spring Boot API on the host (needs `make up`)
 	cd services/api && ./gradlew bootRun

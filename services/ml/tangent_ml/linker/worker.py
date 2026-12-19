@@ -21,9 +21,9 @@ import httpx
 import psycopg
 
 from ..settings import settings
-from .link import Decision, Item, decide, item_from_node
+from .link import MAX_LINKS, Decision, Item, decide, item_from_node
 
-LINKER_VERSION = "2.5-v2"
+LINKER_VERSION = "2.6-v3"
 BATCH = 256
 
 
@@ -32,7 +32,7 @@ class Stats:
     items: int = 0
     linked: int = 0
     links: int = 0
-    ambiguous: int = 0  # items with no link but candidates just below the bar
+    ambiguous: int = 0  # items with no link but candidates close below the bar
     bad: int = 0
     methods: Counter = field(default_factory=Counter)
     started: float = field(default_factory=time.monotonic)
@@ -81,7 +81,7 @@ def link_batch(values: list[bytes], index, encode, llm=None, stats: Stats | None
     vectors = encode([i.embedding_text() for i in items])
     decisions = [decide(item, v, index) for item, v in zip(items, vectors)]
     if llm is not None:
-        asyncio.run(_ask_llm(llm, items, decisions))
+        _loop().run_until_complete(ask_llm(llm, items, decisions))
     out = []
     for item, decision in zip(items, decisions):
         stats.add(decision)
@@ -89,12 +89,23 @@ def link_batch(values: list[bytes], index, encode, llm=None, stats: Stats | None
     return out
 
 
-async def _ask_llm(llm, items: list[Item], decisions: list[Decision]) -> None:
-    unsure = [(i, d) for i, d in zip(items, decisions) if not d.links and d.ambiguous]
-    answers = await asyncio.gather(*(llm.choose(i, d.ambiguous) for i, d in unsure), return_exceptions=True)
+_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def _loop() -> asyncio.AbstractEventLoop:
+    """One event loop for the whole run: the LLM's HTTP client belongs to the loop it first ran on."""
+    global _LOOP
+    if _LOOP is None:
+        _LOOP = asyncio.new_event_loop()
+    return _LOOP
+
+
+async def ask_llm(llm, items: list[Item], decisions: list[Decision]) -> None:
+    """Add the near misses the LLM says the item is about, up to MAX_LINKS links in all."""
+    unsure = [(i, d) for i, d in zip(items, decisions) if d.ambiguous and len(d.links) < MAX_LINKS]
+    answers = await asyncio.gather(*(llm.choose(i, d.ambiguous) for i, d in unsure))
     for (_, d), answer in zip(unsure, answers):
-        if isinstance(answer, list):
-            d.links.extend(answer)
+        d.links.extend(answer[: MAX_LINKS - len(d.links)])
 
 
 def main() -> None:

@@ -138,3 +138,26 @@ def test_a_channels_own_branding_is_ignored():
 def test_video_tags_are_not_used():
     video = item_from_node({"source": "youtube", "external_id": "v", "title": "T", "meta": {"video_tags": ["Netflix"]}})
     assert video.tags == []
+
+
+def test_ask_llm_adds_near_misses_up_to_the_cap():
+    import asyncio
+
+    from tangent_ml.linker.link import Decision, Item, Link
+    from tangent_ml.linker.worker import ask_llm
+
+    class Yes:
+        async def choose(self, item, candidates):
+            return [Link(c.concept_id, c.title, 0.5, "llm", c.similarity) for c in candidates]
+
+    def link(i):
+        return Link(i, f"c{i}", 0.9, "title", 0.8)
+
+    item = Item("youtube", "v", "t")
+    full = Decision([link(1), link(2), link(3)], [link(4)])  # already at MAX_LINKS: not asked
+    some = Decision([link(1)], [link(5), link(6), link(7)])  # linked items are asked too, up to the cap
+    none = Decision([], [])
+    asyncio.run(ask_llm(Yes(), [item] * 3, [full, some, none]))
+    assert [x.concept_id for x in full.links] == [1, 2, 3]
+    assert [x.concept_id for x in some.links] == [1, 5, 6]
+    assert none.links == []
