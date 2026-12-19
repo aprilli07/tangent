@@ -12,5 +12,8 @@ are right, and may add an obvious missing topic.
 Precision = the linker's links marked right / its links. Recall = right topics it linked / right topics
 marked or added; topics nobody offered or added aren't counted, so recall is an upper bound.
 
+`make linker-eval` scores the rules alone; with `--llm` (run from services/ml, see the module) it
+also scores the LLM step, stopping before `--max-usd` (default $0.05) is spent. Results: `results-2.6.md`.
+
 Only ids and Wikipedia titles are committed. The sheet holds item titles and descriptions and stays
 out of git: YouTube's terms don't allow keeping its data long-term.

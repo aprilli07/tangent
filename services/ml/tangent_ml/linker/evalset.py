@@ -311,7 +311,46 @@ def fmt(x: float) -> str:
     return "–" if math.isnan(x) else f"{x:.2f}"
 
 
-def evaluate() -> None:
+def table(by: dict[str, Counts]) -> list[str]:
+    lines = ["| Source | Items | With a link | Links | Precision | Recall |", "|---|---|---|---|---|---|"]
+    for key in [*sorted(k for k in by if k != "all"), "all"]:
+        c = by[key]
+        lines.append(f"| {'**all**' if key == 'all' else key} | {c.items} | {c.linked_items} | {c.picks} | "
+                     f"{fmt(c.precision)} | {fmt(c.recall)} |")
+    return lines
+
+
+def ask_llm(items, decisions, max_usd: float):
+    """Run the LLM step over the decisions in place, in chunks, stopping before max_usd is passed."""
+    import asyncio
+
+    import httpx
+
+    from ..bridges import OpenRouter
+    from .llm import LlmLinker
+    from .worker import ask_llm as ask
+
+    with psycopg.connect(settings.database_url) as conn:
+        descriptions = dict(conn.execute(
+            "SELECT id, short_description FROM concepts WHERE excluded_reason IS NULL").fetchall())
+
+    async def run():
+        async with httpx.AsyncClient(timeout=60) as client:
+            llm = LlmLinker(OpenRouter(client, settings.openrouter_api_key, settings.llm_model,
+                                       settings.llm_max_concurrency), descriptions)
+            chunk = 50
+            for start in range(0, len(items), chunk):
+                # A chunk costs about 50 × $0.00003; stop early rather than pass the cap.
+                if float(llm.cost) + 0.005 > max_usd:
+                    raise SystemExit(f"stopping: ${llm.cost:.4f} spent, cap ${max_usd}")
+                await ask(llm, items[start:start + chunk], decisions[start:start + chunk])
+            return llm
+
+    llm = asyncio.run(run())
+    return llm
+
+
+def evaluate(use_llm: bool = False, max_usd: float = 0.05) -> None:
     from .worker import LINKER_VERSION
     sheets = [p.stat().st_mtime for p in (SHEET, SHEET_CSV) if p.exists()]
     if sheets and (not LABELS.exists() or max(sheets) > LABELS.stat().st_mtime):
@@ -325,21 +364,34 @@ def evaluate() -> None:
         rows = [r[0] for r in conn.execute(
             "SELECT raw FROM content_items WHERE (source, external_id) IN "
             "(SELECT * FROM unnest(%s::text[], %s::text[]))", ([k[0] for k in keys], [k[1] for k in keys]))]
-    picks = {(item.source, item.external_id): {link.concept_id for link in d.links}
-             for item, d, _ in run_linker(rows, index, branding, encode)}
-    gone = len(keys) - len(picks)
-    by = score([i for i in labelled if (i.source, i.external_id) in picks], picks)
+    results = run_linker(rows, index, branding, encode)
+    items, decisions = [r[0] for r in results], [r[1] for r in results]
+
+    def picks():
+        return {(i.source, i.external_id): {link.concept_id for link in d.links} for i, d in zip(items, decisions)}
+
+    runs = [("Rules only", picks())]
+    llm = None
+    if use_llm:
+        llm = ask_llm(items, decisions, max_usd)
+        runs.append((f"Rules + LLM ({settings.llm_model})", picks()))
+    gone = len(keys) - len(items)
+    present = [i for i in labelled if (i.source, i.external_id) in runs[0][1]]
+    # Thresholds were set on the even half of the items in key order: the odd half is the honest check.
+    held_out = sorted(present, key=lambda i: (i.source, i.external_id))[1::2]
     lines = [f"# Entity linker eval ({LINKER_VERSION})", "",
-             f"{by['all'].items} hand-labelled items (`labels-2.6.csv`); linker re-run on them. Recall counts only "
-             + "right topics among the options or added by the labeller, so it's an upper bound.",
-             "", "| Source | Items | With a link | Links | Precision | Recall |", "|---|---|---|---|---|---|"]
-    for key in [*sorted(k for k in by if k != "all"), "all"]:
-        c = by[key]
-        lines.append(f"| {'**all**' if key == 'all' else key} | {c.items} | {c.linked_items} | {c.picks} | "
-                     f"{fmt(c.precision)} | {fmt(c.recall)} |")
-    if by["all"].unjudged_picks:
-        lines += ["", f"{by['all'].unjudged_picks} links weren't among the labelled options (the linker changed): "
-                  + "not counted."]
+             f"{len(present)} hand-labelled items (`labels-2.6.csv`); linker re-run on them. Recall counts only "
+             + "right topics among the options or added by the labeller, so it's an upper bound."]
+    for name, p in runs:
+        by = score(present, p)
+        held = score(held_out, p)["all"]
+        lines += ["", f"## {name}", "", *table(by), "",
+                  (f"Held-out half ({held.items} items the thresholds weren't set on): "
+                   f"precision {fmt(held.precision)}, recall {fmt(held.recall)}.")]
+        if by["all"].unjudged_picks:
+            lines.append(f"{by['all'].unjudged_picks} links weren't among the labelled options: not counted.")
+    if llm:
+        lines += ["", f"LLM: {llm.calls} calls, {llm.failed} failed, ${llm.cost:.4f}."]
     if gone:
         lines += ["", f"{gone} labelled items are no longer stored (e.g. removed by `make youtube-refresh`)."]
     RESULTS.write_text("\n".join(lines) + "\n")
@@ -350,8 +402,11 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=["build", "score", "csv"])
     p.add_argument("--seed", type=int, default=26)
+    p.add_argument("--llm", action="store_true", help="also score with the LLM step (spends OpenRouter credit)")
+    p.add_argument("--max-usd", type=float, default=0.05, help="stop the LLM step before spending more")
     args = p.parse_args()
-    {"build": lambda: build(args.seed), "score": evaluate, "csv": export_csv}[args.command]()
+    {"build": lambda: build(args.seed), "score": lambda: evaluate(args.llm, args.max_usd),
+     "csv": export_csv}[args.command]()
 
 
 if __name__ == "__main__":

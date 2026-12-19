@@ -21,14 +21,17 @@ from .index import ConceptIndex, words
 
 MAX_LINKS = 3
 NEAREST = 10
-AMBIGUOUS_BAND = 0.04  # this close below a threshold, ask the LLM (when enabled)
+AMBIGUOUS_BAND = 0.12  # this close below a threshold, ask the LLM (when enabled)
+MAX_ASK = 5  # candidates per LLM question
+ASK_FLOOR = 0.64  # below this the LLM's yes was more often wrong than right (task 2.6)
 
-# Similarity an item needs with a concept, by the strongest evidence for it. Tuned by reading samples
-# from every source (see README); the 300-item eval (task 2.6) measures them properly.
+# Similarity an item needs with a concept, by the strongest evidence for it. Set by reading samples
+# from every source. The 300-item eval (task 2.6) found these bars precise but strict; lowering the
+# word and tag bars let in as many wrong topics as right ones, so near misses go to the LLM instead.
 THRESHOLDS = {
     "curated": 0.50,  # the source's own Wikidata id for the object or its artist (the Met)
     "name": 0.60,  # the maker or a depicted person, matching a concept name exactly
-    "person": 0.60,  # a person's full name in the title: strong evidence, though a cameo scores low
+    "person": 0.50,  # a person's full name in the title: strong evidence; a talk-show guest scores low
     "title": 0.66,  # any other concept name of two or more words in the title
     "rare-word": 0.62,  # a one-word name in the title that hardly any concept name uses (Warfarin)
     "title-word": 0.70,  # a one-word concept name in the title: often a common word (Justice, Blood)
@@ -80,7 +83,7 @@ class Link:
 @dataclass
 class Decision:
     links: list[Link]
-    ambiguous: list[Link]  # just below the bar: what an LLM would be asked about
+    ambiguous: list[Link]  # below the bar but close: what an LLM is asked about, when on
 
 
 def item_from_node(node: dict) -> Item:
@@ -186,10 +189,10 @@ def decide(item: Item, vector: np.ndarray, index: ConceptIndex) -> Decision:
                     round(c.similarity, 3))
         if c.similarity >= c.bar:
             links.append(link)
-        elif c.similarity >= c.bar - AMBIGUOUS_BAND:
+        elif c.similarity >= max(c.bar - AMBIGUOUS_BAND, ASK_FLOOR):
             ambiguous.append(link)
     links.sort(key=lambda link: (-link.confidence, -link.similarity))
-    return Decision(links[:MAX_LINKS], sorted(ambiguous, key=lambda link: -link.similarity)[:MAX_LINKS])
+    return Decision(links[:MAX_LINKS], sorted(ambiguous, key=lambda link: -link.similarity)[:MAX_ASK])
 
 
 def confidence(sim: float, bar: float) -> float:

@@ -165,14 +165,28 @@ between the item's embedding and the concept's, set by the evidence: lower for a
 name in a title, higher for a common word like "Blood", highest for meaning alone. A name several
 concepts share goes to the closest. `make linker-sample` prints decisions to read.
 
-Items whose best candidates fall just short go unlinked, unless `LINKER_LLM=true` in `.env` lets an
-LLM pick among them (about $0.00003 per item). Restart the linker after `make embed` or
+Candidates that fall short go unlinked, unless `LINKER_LLM=true` in `.env` lets an LLM read the
+item and pick among its near misses (about $0.00003 per item, ~$3 for all 158K). Restart the linker after `make embed` or
 `make aliases`, since it loads concepts when it starts.
 
 First full run: half of the 158K items got at least one concept, 31,757 concepts have content,
 and about 55 of 60 random links read right. Video tags are not used (uploaders paste the same
 keywords on every video), nor are names in a fifth or more of a channel's titles ("Hot Ones",
 "Weekend Update"): they name the show, not the topic.
+
+**Measured** on 300 hand-labelled items (`make linker-eval`, details in
+[evals/entity_linking](evals/entity_linking/results-2.6.md)):
+
+| | Precision | Recall |
+|---|---|---|
+| Rules only (the default) | 0.94 | 0.39 |
+| Rules + LLM (`LINKER_LLM=true`) | 0.83 | 0.73 |
+| Target | 0.85 | 0.70 |
+
+The rules are precise but strict: most right topics they miss are only "near in meaning", where
+right and wrong candidates score alike, so no similarity bar separates them (lowering the word and
+tag bars added as many wrong links as right). Reading does: the LLM brings recall past the target,
+at precision just under it. The default stays rules-only until the full LLM run is approved.
 
 ## Tests
 
