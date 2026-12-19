@@ -35,7 +35,7 @@ Phase 2: Wikivoyage, Podcast Index, Project Gutenberg, NASA, Hacker News, user-s
 1. **Offline (DuckDB)**: clickstream → top-N concepts + top-30 edges/node → Postgres. Embeddings
    (bge-small, 384-d halfvec) on Colab. Nightly: trail pool, bridges for hot edges, ranker retrain.
 2. **Ingestion**: one connector per source → `raw.content.<source>` (Redpanda) → entity linker
-   (alias match → embedding rerank → LLM fallback) → `content.linked` → `content_items` + `content_concepts`.
+   (alias match → embedding rerank → LLM fallback, see README) → `content.linked` → `content_items` + `content_concepts`.
 3. **Online**: Spring Boot assembles trails (beam search over the concept graph, later an
    in-memory CSR adjacency), calls FastAPI for rerank/bridges, serves the app. Events →
    `user.events` → knowledge-model updater, trending counters, `interaction_events` sink.

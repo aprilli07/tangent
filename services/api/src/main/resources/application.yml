@@ -44,10 +44,13 @@ tangent:
     user-events: user.events
     wikipedia-content: raw.content.wikipedia
     media-content: raw.content.openalex,raw.content.met,raw.content.smithsonian,raw.content.youtube   # comma-separated, no spaces; each gets a -dlt twin
+    content-linked: content.linked
   loaders:
     summary:
       enabled: true
     content:
+      enabled: true
+    links:
       enabled: true
   trails:
     in-memory: true       # snapshot of graph + features in RAM (~190 MB); Postgres serves while it loads

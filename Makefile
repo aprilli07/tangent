@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases linker linker-sample loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -39,6 +39,15 @@ youtube-refresh: ## Fetch the videos again, then drop rows not refreshed for 30 
 
 video-coverage: ## How many of the top 2,000 concepts are named in a video's title
 	cd pipelines/offline && uv run python video_coverage.py
+
+aliases:       ## Other names for each concept from Wikidata, for the linker (resumable; ~50 min)
+	cd pipelines/offline && uv run python -u load_aliases.py
+
+linker:        ## Link papers, objects and videos to concepts as they arrive (needs `make api`; Ctrl-C to stop)
+	cd services/ml && uv run --extra models python -u -m tangent_ml.linker
+
+linker-sample: ## Print the linker's decisions for 30 random stored items (SOURCE=youtube to pick one)
+	cd services/ml && uv run --extra models python -m tangent_ml.linker.sample $(if $(SOURCE),--source $(SOURCE))
 
 api:           ## Run the Spring Boot API on the host (needs `make up`)
 	cd services/api && ./gradlew bootRun
