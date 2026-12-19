@@ -4,7 +4,8 @@
 topics: the linker's picks mixed with its nearest misses, shuffled and unmarked. A person marks which
 are right, and may add an obvious missing topic.
 
-- `make linker-evalset` sampled the items → `items-2.6.jsonl` and `labels-2.6.xlsx` (the sheet to fill in).
+- `make linker-evalset` sampled the items → `items-2.6.jsonl` and `labels-2.6.xlsx` (the sheet to fill in;
+  `labels-2.6-to-fill.csv` is the same sheet as CSV, and whichever was saved last is read).
 - `make linker-eval` turns the filled sheet into `labels-2.6.csv`, re-runs the current linker on the
   items and writes `results-2.6.md`. Run it again after changing the linker.
 

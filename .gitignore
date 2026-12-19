@@ -20,3 +20,4 @@ pipelines/offline/data/
 
 # Labelling sheets hold item titles and descriptions (YouTube's terms: no long-term copies); only ids go in git
 evals/**/*.xlsx
+evals/**/labels-*-to-fill.csv

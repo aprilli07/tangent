@@ -14,6 +14,7 @@ git-ignored sheet: YouTube's terms allow keeping its data about 30 days, refresh
 
 import argparse
 import csv
+import io
 import json
 import math
 import random
@@ -32,6 +33,9 @@ from ..settings import settings
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "entity_linking"
 ITEMS = EVAL_DIR / "items-2.6.jsonl"
 SHEET = EVAL_DIR / "labels-2.6.xlsx"
+SHEET_CSV = EVAL_DIR / "labels-2.6-to-fill.csv"  # the same sheet as CSV, for those who prefer it
+CSV_HEAD = ["#", "Source", "Item", "About", *string.ascii_uppercase[:5], "Right", "Missing topic", "Item link",
+            *[f"{ch} link" for ch in string.ascii_uppercase[:5]]]
 LABELS = EVAL_DIR / "labels-2.6.csv"
 RESULTS = EVAL_DIR / "results-2.6.md"
 PER_SOURCE = {"youtube": 120, "openalex": 80, "met": 50, "smithsonian": 50}
@@ -204,17 +208,54 @@ def build(seed: int) -> None:
     ws.freeze_panes = "E2"
     wb.active = 1
     wb.save(SHEET)
+    export_csv()
     print(f"{len(out)} items → {ITEMS.relative_to(EVAL_DIR.parents[1])}, sheet {SHEET.relative_to(EVAL_DIR.parents[1])}")
+
+
+def export_csv() -> None:
+    """The xlsx sheet → the same rows as CSV, links spelled out in extra columns."""
+    import openpyxl
+    ws = openpyxl.load_workbook(SHEET)["Label"]
+    with SHEET_CSV.open("w", newline="", encoding="utf-8-sig") as f:  # the BOM makes Excel read UTF-8
+        w = csv.writer(f)
+        w.writerow(CSV_HEAD)
+        for row in ws.iter_rows(min_row=2):
+            links = [row[2].hyperlink, *(row[4 + k].hyperlink for k in range(OPTIONS))]
+            w.writerow([c.value or "" for c in row[: 6 + OPTIONS]] + [h.target if h else "" for h in links])
+
+
+def read_csv(path: Path) -> list[list[str]]:
+    raw = path.read_bytes()
+    for encoding in ("utf-8-sig", "cp1252", "mac_roman"):  # Excel saves "CSV" in the old encodings
+        try:
+            text = raw.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    return list(csv.reader(io.StringIO(text)))[1:]
+
+
+def filled_rows() -> list:
+    """Rows of whichever sheet was saved last, the xlsx or the CSV."""
+    sheets = [p for p in (SHEET, SHEET_CSV) if p.exists()]
+    if not sheets:
+        raise SystemExit("no labels sheet found")
+    latest = max(sheets, key=lambda p: p.stat().st_mtime)
+    if latest.suffix == ".csv":
+        return read_csv(latest)
+    import openpyxl
+    return list(openpyxl.load_workbook(latest, read_only=True)["Label"].iter_rows(min_row=2, values_only=True))
 
 
 def sheet_to_labels() -> None:
     """The filled sheet → labels-2.6.csv (ids and titles only, safe to commit)."""
-    import openpyxl
     items = [json.loads(line) for line in ITEMS.read_text().splitlines()]
-    ws = openpyxl.load_workbook(SHEET, read_only=True)["Label"]
-    rows = list(ws.iter_rows(min_row=2, values_only=True))
-    if len(rows) < len(items):
-        raise SystemExit(f"sheet has {len(rows)} rows, expected {len(items)}")
+    # Rows are matched by their # so a sorted or filtered sheet still lines up.
+    by_number = {}
+    for row in filled_rows():
+        if row and str(row[0] or "").strip().isdigit():
+            by_number[int(str(row[0]).strip())] = row
+    rows = [by_number.get(n, [""] * (6 + OPTIONS)) for n in range(1, len(items) + 1)]
     out, missing_titles, problems = [], [], []
     for n, (item, row) in enumerate(zip(items, rows), 1):
         try:
@@ -272,7 +313,8 @@ def fmt(x: float) -> str:
 
 def evaluate() -> None:
     from .worker import LINKER_VERSION
-    if SHEET.exists() and (not LABELS.exists() or SHEET.stat().st_mtime > LABELS.stat().st_mtime):
+    sheets = [p.stat().st_mtime for p in (SHEET, SHEET_CSV) if p.exists()]
+    if sheets and (not LABELS.exists() or max(sheets) > LABELS.stat().st_mtime):
         sheet_to_labels()
     labelled = read_labels()
     if not labelled:
@@ -306,10 +348,10 @@ def evaluate() -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("command", choices=["build", "score"])
+    p.add_argument("command", choices=["build", "score", "csv"])
     p.add_argument("--seed", type=int, default=26)
     args = p.parse_args()
-    build(args.seed) if args.command == "build" else evaluate()
+    {"build": lambda: build(args.seed), "score": evaluate, "csv": export_csv}[args.command]()
 
 
 if __name__ == "__main__":
