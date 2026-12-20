@@ -1,5 +1,6 @@
 import { Link, router } from 'expo-router';
 import { useEffect, useState } from 'react';
+import * as WebBrowser from 'expo-web-browser';
 import {
   ActivityIndicator,
   Image,
@@ -156,6 +157,18 @@ export default function Home() {
             </View>
           </View>
         )}
+
+        {/* YouTube's API terms ask apps that show its videos to link its terms and Google's privacy policy. */}
+        <Text style={styles.legal}>
+          Topics from Wikipedia. Videos from YouTube:{' '}
+          <Text style={styles.link} onPress={() => WebBrowser.openBrowserAsync('https://www.youtube.com/t/terms')}>
+            YouTube Terms of Service
+          </Text>
+          {' · '}
+          <Text style={styles.link} onPress={() => WebBrowser.openBrowserAsync('https://policies.google.com/privacy')}>
+            Google Privacy Policy
+          </Text>
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -196,4 +209,6 @@ const styles = StyleSheet.create({
   muted: { color: '#6b7280', fontSize: 13 },
   examples: { marginHorizontal: 16, marginTop: 8, gap: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  legal: { color: '#9ca3af', fontSize: 11, marginHorizontal: 16, marginTop: 32, marginBottom: 16 },
+  link: { textDecorationLine: 'underline' },
 });

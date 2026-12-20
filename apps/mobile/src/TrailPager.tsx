@@ -126,6 +126,7 @@ export function TrailPager({ trail, width }: { trail: Trail; width: number }) {
                 concept={trail.steps[item.at]}
                 from={trail.steps[item.at - 1]}
                 bridge={item.at > 0 ? trail.bridges?.[item.at - 1] : undefined}
+                media={trail.media?.[item.at]}
                 width={width}
                 trailId={trail.id}
                 onKnowIt={() => goTo(item.at + 1)}

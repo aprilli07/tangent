@@ -188,6 +188,46 @@ right and wrong candidates score alike, so no similarity bar separates them (low
 tag bars added as many wrong links as right). Reading does: the LLM brings recall past the target,
 at precision just under it. The default stays rules-only until the full LLM run is approved.
 
+### Mixed-media trails
+
+Each trail step shows one linked video, paper or museum object when it has one. The API picks them
+(`MediaPicker`): the most confident links overall, mixing at least two kinds when the trail's steps
+allow it, and no item twice. Only links with confidence ≥ 0.6 are shown: in the 2.6 eval, 99% of
+those were right, against 85% of the ones below. The trail search also gives a small bonus to a step
+that brings a kind the trail lacks (`tangent.trails.media.kind-bonus`).
+
+<p>
+<img src="docs/screenshots/trail-video.jpg" width="240" alt="Black hole card with a PBS Space Time video">
+<img src="docs/screenshots/trail-paper.jpg" width="240" alt="Supermassive black hole card with a paper">
+<img src="docs/screenshots/trail-object.jpg" width="240" alt="Constantine the Great card with a Met portrait head">
+</p>
+
+Example trails (6 steps, items in brackets):
+
+- **Black hole** [video, PBS Space Time] → Supermassive black hole [paper, Ferrarese & Merritt] →
+  Sagittarius A\* [video] → Event Horizon Telescope [paper, first M87 results] → Messier 87 [video] →
+  Astrophysical jet
+- **Ancient Rome** [video] → Roman Empire [video, toldinstone] → Byzantine Empire [video] →
+  Constantine the Great [object, Met marble portrait head] → Tetrarchy [video] → Diocletian
+- **Eadweard Muybridge** [object, Smithsonian] → Collodion process → Tintype [video, The Met] →
+  Daguerreotype [object] → Louis Daguerre [object, National Portrait Gallery] → Nicéphore Niépce
+
+On the 50 evaluation seeds (`pipelines/offline/eval_trails.py`, 7 steps):
+
+| Kind bonus | Steps with an item | Trails with 2+ kinds | Trails with an off-topic step |
+|---|---|---|---|
+| 0 | 48% | 30 | 11 |
+| **1.0 (default)** | **50%** | **34** | **13** |
+| 2.0 | 51% | 41 | 16 |
+
+Two kinds can't always be had: near Taylor Swift, Sushi or the Olympics nearly every linked item is
+a video (19.7K concepts have only videos, 2.7K papers, 2K objects). A bigger bonus reaches more
+trails but bends them off-topic (Bloom filter → … → Mathematical object), so it stays at 1.0.
+
+Cards link out: a video opens on YouTube, a paper at its publisher, an object at its museum. Nothing
+is played or copied in the app, and the home screen links YouTube's Terms of Service and Google's
+Privacy Policy, as YouTube's API terms ask.
+
 ## Tests
 
 ```bash

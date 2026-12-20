@@ -9,6 +9,7 @@ embeddings from Postgres and reports, per trail:
                (high = the trail repeats itself: album after album)
   start_end    similarity of the first and last step (lower = more surprising destination)
   same_cat     steps with the same category as the step before (album -> album)
+  media        steps with an attached video, paper or object, and how many kinds the trail mixes
 
 These are proxies, not the acceptance test: that is the human rating of the same 50 trails
 (`--ratings` writes a sheet for two raters). Run against two API configs and compare the summaries
@@ -67,6 +68,8 @@ class TrailResult:
     same_category_steps: int = 0
     categories: list[str | None] | None = None
     error: str | None = None
+    media_steps: int = 0
+    media_kinds: int = 0
 
 
 def _normalize(v: list[float]) -> list[float]:
@@ -119,7 +122,9 @@ def evaluate(client: httpx.Client, conn: psycopg.Connection, seed: str, length: 
     if len(ordered) < 2:
         return TrailResult(seed, titles, body["score"], None, None, None, 0, 0, error="missing embeddings")
     d, e, se, off, rep = shape(ordered)
-    return TrailResult(seed, titles, body["score"], d, e, se, off, rep, same_category_steps(cats), cats)
+    media = [m for m in body.get("media") or [] if m]
+    return TrailResult(seed, titles, body["score"], d, e, se, off, rep, same_category_steps(cats), cats,
+                       media_steps=len(media), media_kinds=len({m["kind"] for m in media}))
 
 
 def summarize(results: list[TrailResult]) -> dict[str, float]:
@@ -137,6 +142,8 @@ def summarize(results: list[TrailResult]) -> dict[str, float]:
         "trails_with_category_run": sum(r.same_category_steps > 0 for r in ok),
         "trails_with_off_topic": sum(r.off_topic_steps > 0 for r in ok),
         "trails_with_repeat": sum(r.repeat_steps > 0 for r in ok),
+        "media_step_rate": round(sum(r.media_steps for r in ok) / sum(len(r.titles) for r in ok), 3),
+        "trails_with_2_media_kinds": sum(r.media_kinds >= 2 for r in ok),
     }
 
 

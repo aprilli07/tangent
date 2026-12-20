@@ -42,9 +42,32 @@ export type Bridge = {
   text: string | null;
 };
 
-// bridges[i] explains steps[i] -> steps[i + 1].
+// A video, paper or museum object about a step. `url` is the item's own page: YouTube videos may only
+// be watched on YouTube (or its embedded player), so cards link out rather than copy anything.
+export type Attachment = {
+  contentId: number;
+  conceptId: number;
+  source: 'youtube' | 'openalex' | 'met' | 'smithsonian';
+  kind: 'video' | 'paper' | 'object';
+  title: string;
+  description: string | null;
+  url: string;
+  mediaUrl: string | null;
+  license: string | null;
+  attribution: string | null;
+  confidence: number;
+};
+
+// bridges[i] explains steps[i] -> steps[i + 1]; media[i] is an item about steps[i], or null.
 // `id` reopens the same trail: getTrail(id), and /trail/<id> in the app.
-export type Trail = { id: string; seed: string; steps: Concept[]; score: number; bridges: Bridge[] };
+export type Trail = {
+  id: string;
+  seed: string;
+  steps: Concept[];
+  score: number;
+  bridges: Bridge[];
+  media?: (Attachment | null)[];
+};
 
 export type EventType =
   'card_view' | 'know_it' | 'go_deeper' | 'branch' | 'save' | 'skip' | 'share' | 'trail_complete';

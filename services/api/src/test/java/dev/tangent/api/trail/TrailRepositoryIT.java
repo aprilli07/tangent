@@ -73,4 +73,31 @@ class TrailRepositoryIT {
 		assertThatThrownBy(() -> controller.get(UUID.randomUUID())).isInstanceOf(ResponseStatusException.class)
 			.hasMessageContaining("404");
 	}
+
+	private long item(String source, String id, String kind, long concept, double confidence) {
+		long content = jdbc.queryForObject("""
+				INSERT INTO content_items (source, external_id, kind, title, url) VALUES (?, ?, ?, ?, 'https://x')
+				RETURNING id""", Long.class, source, id, kind, "Item " + id);
+		jdbc.update("INSERT INTO content_concepts (content_id, concept_id, confidence, method) VALUES (?, ?, ?, 'title')",
+				content, concept, confidence);
+		return content;
+	}
+
+	@Test
+	void trailStepsCarryConfidentMediaOfTwoKinds() {
+		long a = concept("Media A");
+		long b = concept("Media B");
+		long c = concept("Media C");
+		jdbc.update("INSERT INTO concept_edges (src_id, dst_id, source, weight) VALUES (?, ?, 'clickstream', 0.6), (?, ?, 'clickstream', 0.4)", a, b, b, c);
+		long video = item("youtube", "mv1", "video", a, 0.9);
+		item("youtube", "mv2", "video", b, 0.95);
+		long paper = item("openalex", "mp1", "paper", b, 0.7);
+		item("met", "mo1", "object", c, 0.55); // below min-confidence: not shown
+		item("wikipedia", "mw1", "article", c, 1.0); // the concept itself: never media
+
+		var made = controller.generate(new TrailController.GenerateRequest("Media A", 3));
+
+		assertThat(made.media()).extracting(m -> m == null ? null : m.contentId()).containsExactly(video, paper, null);
+		assertThat(controller.get(made.id()).media()).isEqualTo(made.media());
+	}
 }
