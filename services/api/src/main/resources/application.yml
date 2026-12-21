@@ -56,6 +56,12 @@ tangent:
     in-memory: true       # snapshot of graph + features in RAM (~190 MB); Postgres serves while it loads
     beam-width: 6
     max-neighbors: 30
+    media:                # items attached to steps; see TangentProperties.Media
+      min-kinds: 2
+      max-score-loss: 1.0
+      per-kind: 3
+      min-confidence: 0.6
+      kind-bonus: 1.0     # 2.0 mixed kinds in 41 of 50 test trails instead of 34, but wandered off-topic more
     scoring:              # see TrailScoring; tuned on the seeds in pipelines/offline/eval_trails.py
       drift-weight: 20
       drift-floor: 0.70

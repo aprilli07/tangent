@@ -33,6 +33,9 @@ public class TrailFinder {
 	private final TrailScoring scoring;
 	private final int beamWidth;
 	private final int maxNeighbors;
+	private MediaKinds media = MediaKinds.NONE;
+	private double mediaBonus;
+	private int mediaKinds;
 
 	public TrailFinder(ConceptGraph graph, ConceptFeatures features, TrailScoring scoring, int beamWidth,
 			int maxNeighbors) {
@@ -43,6 +46,29 @@ public class TrailFinder {
 		this.maxNeighbors = maxNeighbors;
 	}
 
+	/**
+	 * Rewards a step that brings a kind of media the trail doesn't have yet, until it has
+	 * {@code minKinds}: {@code bonus} per new kind, in the same nats as the edge term.
+	 */
+	public TrailFinder withMedia(MediaKinds kinds, double bonus, int minKinds) {
+		this.media = kinds;
+		this.mediaBonus = bonus;
+		this.mediaKinds = minKinds;
+		return this;
+	}
+
+	private double mediaBonus(List<Long> path, long next) {
+		if (mediaBonus == 0) {
+			return 0;
+		}
+		int have = 0;
+		for (long id : path) {
+			have |= media.kinds(id);
+		}
+		int missing = mediaKinds - Integer.bitCount(have);
+		return missing <= 0 ? 0 : mediaBonus * Math.min(missing, Integer.bitCount(media.kinds(next) & ~have));
+	}
+
 	/** Edge weights only, no features. */
 	public TrailFinder(ConceptGraph graph, int beamWidth, int maxNeighbors) {
 		this(graph, ConceptFeatures.NONE, TrailScoring.NONE, beamWidth, maxNeighbors);
@@ -50,17 +76,17 @@ public class TrailFinder {
 
 	/** How a trail's score adds up; {@code total()} is what the beam ranks by. */
 	public record Breakdown(double edges, double drift, double echo, double category, double novelty,
-			double surprise) {
+			double surprise, double media) {
 
-		static final Breakdown ZERO = new Breakdown(0, 0, 0, 0, 0, 0);
+		static final Breakdown ZERO = new Breakdown(0, 0, 0, 0, 0, 0, 0);
 
 		public double total() {
-			return edges + drift + echo + category + novelty + surprise;
+			return edges + drift + echo + category + novelty + surprise + media;
 		}
 
 		Breakdown plus(Breakdown d) {
 			return new Breakdown(edges + d.edges, drift + d.drift, echo + d.echo, category + d.category,
-					novelty + d.novelty, surprise + d.surprise);
+					novelty + d.novelty, surprise + d.surprise, media + d.media);
 		}
 	}
 
@@ -119,7 +145,8 @@ public class TrailFinder {
 							-scoring.echoWeight() * Math.max(0, shape.closestSimilarity(v) - scoring.echoCeiling()),
 							-scoring.categoryWeight() * shape.categoryRun(f == null ? null : f.category()),
 							-knownPenalty * known.getOrDefault(e.dst(), 0.0),
-							last ? scoring.surpriseWeight() * (1 - shape.startSimilarity(v)) : 0);
+							last ? scoring.surpriseWeight() * (1 - shape.startSimilarity(v)) : 0,
+							mediaBonus(partial.path(), e.dst()));
 					List<Long> path = new ArrayList<>(partial.path());
 					path.add(e.dst());
 					next.add(new Scored(List.copyOf(path), partial.breakdown().plus(hop)));

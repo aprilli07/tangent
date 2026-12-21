@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Bridge, Concept, fetchBridge, track } from './api';
+import { Attachment, Bridge, Concept, fetchBridge, track } from './api';
+import { MediaCard } from './MediaCard';
 import { markKnown, toggleSaved, useStore } from './store';
 
 type Props = {
   concept: Concept;
   from?: Concept;
   bridge?: Bridge;
+  media?: Attachment | null;
   width: number;
   trailId: string;
   onKnowIt: () => void;
@@ -43,7 +45,7 @@ export function openWikipedia(title: string) {
   WebBrowser.openBrowserAsync(wikipediaUrl(title)).catch(() => {});
 }
 
-export function TrailCard({ concept, from, bridge, width, trailId, onKnowIt }: Props) {
+export function TrailCard({ concept, from, bridge, media, width, trailId, onKnowIt }: Props) {
   const why = useBridge(bridge);
   const { saved, known } = useStore();
   const isSaved = saved.some((c) => c.id === concept.id);
@@ -65,6 +67,7 @@ export function TrailCard({ concept, from, bridge, width, trailId, onKnowIt }: P
       <Text style={styles.summary} numberOfLines={8}>
         {concept.summary ?? 'No summary for this one yet. Go deeper to read it on Wikipedia.'}
       </Text>
+      {media ? <MediaCard item={media} conceptId={concept.id} trailId={trailId} /> : null}
       <View style={styles.actions}>
         <Pressable accessibilityRole="button"
           style={[styles.button, isKnown && styles.buttonOn]}

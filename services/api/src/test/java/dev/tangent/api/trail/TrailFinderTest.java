@@ -33,6 +33,21 @@ class TrailFinderTest {
 	}
 
 	@Test
+	void mediaBonusFavoursAStepWithANewKind() {
+		// 1 -> 2 is likelier, but 3 has a paper next to 1's video: a bonus of 2 nats outweighs ln(9).
+		MediaKinds kinds = id -> id == 1 ? 0b001 : id == 3 ? 0b010 : id == 2 ? 0b001 : 0;
+		var plain = new TrailFinder(graph, 3, 30).find(1, 3, Map.of(), 0.0);
+		var mixed = new TrailFinder(graph, 3, 30).withMedia(kinds, 2.5, 2).find(1, 3, Map.of(), 0.0);
+		assertThat(plain.getFirst().path()).containsExactly(1L, 2L, 4L);
+		assertThat(mixed.getFirst().path()).containsExactly(1L, 3L, 5L);
+		assertThat(mixed.getFirst().breakdown().media()).isEqualTo(2.5);
+		// Once the trail has two kinds, further kinds earn nothing.
+		var enough = new TrailFinder(graph, 3, 30).withMedia(id -> id == 1 ? 0b011 : 0b100, 2.5, 2).find(1, 3, Map.of(),
+				0.0);
+		assertThat(enough.getFirst().breakdown().media()).isZero();
+	}
+
+	@Test
 	void deadEndReturnsEmpty() {
 		assertThat(new TrailFinder(graph, 3, 30).find(5, 3, Map.of(), 0.0)).isEmpty();
 	}

@@ -26,7 +26,7 @@ public record TangentProperties(String mlBaseUrl, Topics topics, Trails trails) 
 	 * @param inMemory serve trails from an in-memory snapshot of the graph (default true); Postgres
 	 *        serves them while it loads, and always when this is false
 	 */
-	public record Trails(int beamWidth, int maxNeighbors, TrailScoring scoring, Boolean inMemory) {
+	public record Trails(int beamWidth, int maxNeighbors, TrailScoring scoring, Boolean inMemory, Media media) {
 
 		public Trails {
 			if (scoring == null) {
@@ -35,6 +35,25 @@ public record TangentProperties(String mlBaseUrl, Topics topics, Trails trails) 
 			if (inMemory == null) {
 				inMemory = true;
 			}
+			if (media == null) {
+				media = Media.DEFAULT;
+			}
 		}
+	}
+
+	/**
+	 * Videos, papers and museum objects attached to trail steps.
+	 *
+	 * @param minKinds media kinds a trail should mix; a lower-scoring trail from the same search is
+	 *        taken to get them, if it scores within {@code maxScoreLoss} of the best
+	 * @param perKind candidates fetched per step and kind
+	 * @param minConfidence links below this aren't shown: in the 2.6 eval, 85% of them were right
+	 *        against 99% of those at 0.6 or more
+	 * @param kindBonus the trail search's reward for a step that adds a kind the trail lacks, in nats
+	 *        of click probability; 0 picks trails without looking at media
+	 */
+	public record Media(int minKinds, double maxScoreLoss, int perKind, double minConfidence, double kindBonus) {
+
+		public static final Media DEFAULT = new Media(2, 1.0, 3, 0.6, 0);
 	}
 }
