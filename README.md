@@ -114,6 +114,35 @@ live only in Redpanda, which `make topics` sets to keep them indefinitely.
 make trail-stats   # trails started and completed per device
 ```
 
+### Facts from Wikidata
+
+Trails follow what Wikipedia readers click, which leaves little-read concepts with few next steps.
+`make relations` adds typed facts between concepts (Kitty Wells *influenced* Dolly Parton, Kenny
+Moore II *plays for* the Indianapolis Colts) as a second kind of edge:
+
+```bash
+make relations        # needs the V10 migration, so start the API once first; resumable, ~20 min
+make relation-edges   # rebuild the edges only (under a minute): after `make clickstream`, `hygiene` or `embed`
+```
+
+The facts go to `concept_relations` (705K, from about 60 hand-picked Wikidata properties; "eye colour"
+and "speaks English" are not next steps). Trail edges are made from them, both ways round, only for
+concepts with fewer than 10 click edges, and count for more the fewer clicks a concept has. An edge's
+weight is its relation's strength times the similarity of the two summaries. Restart the API to
+load them.
+
+| | Clicks only | With facts |
+|---|---|---|
+| Concepts with fewer than 5 next steps | 11,933 | 7,760 |
+| Concepts with none | 440 | 186 |
+| 300 random concepts with < 5 click edges: no trail possible | 16 | 7 |
+| The 284 of those with a trail both times: trails with an off-topic step | 228 | 226 |
+| 50 evaluation seeds: trails with an off-topic step | 13 | 13 |
+
+So facts give obscure concepts somewhere to go, but don't make their trails more coherent: those
+still wander far more often than trails from well-read concepts. Three of the 50 evaluation trails
+changed.
+
 ### Papers
 
 `make openalex` (with `make api` running) fetches the 100 most-cited English papers in each of

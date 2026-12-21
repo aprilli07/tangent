@@ -68,6 +68,25 @@ class ConceptRepositoryIT {
 	}
 
 	@Test
+	void wikidataEdgesFillInBehindClicks() {
+		long seed = concept("Obscure Seed", null, 1, 1, 1);
+		long clicked = concept("Obscure Clicked", null, 1, 1, 1);
+		long both = concept("Obscure Both", null, 1, 1, 1);
+		long factOnly = concept("Obscure Fact", null, 1, 1, 1);
+		edge(seed, clicked, 0.6);
+		edge(seed, both, 0.4);
+		jdbc.update("""
+				INSERT INTO concept_edges (src_id, dst_id, source, weight)
+				VALUES (?, ?, 'wikidata', 0.5), (?, ?, 'wikidata', 0.3)""", seed, both, seed, factOnly);
+
+		var edges = repo.neighbors(seed, 10);
+
+		// Facts count half: 0.4 + 0.25 beats 0.6, and a fact alone still gives somewhere to go.
+		assertThat(edges).extracting(Edge::dst).containsExactly(both, clicked, factOnly);
+		assertThat(edges.getLast().weight()).isCloseTo(0.15, org.assertj.core.data.Offset.offset(1e-6));
+	}
+
+	@Test
 	void searchAndSeedLookupSkipExcludedAndRankByClicksWithinWikipedia() {
 		concept("Zebrafish Alfa", null, 1_000, 1_000, 10_000);
 		concept("Zebrafish Beta", null, 50, 50, 900_000); // same similarity; many visits, little curiosity

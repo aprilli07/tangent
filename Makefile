@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases linker linker-sample linker-evalset linker-eval loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -42,6 +42,12 @@ video-coverage: ## How many of the top 2,000 concepts are named in a video's tit
 
 aliases:       ## Other names for each concept from Wikidata, for the linker (resumable; ~50 min)
 	cd pipelines/offline && uv run python -u load_aliases.py
+
+relations:     ## Facts between concepts from Wikidata + trail edges from them (resumable; ~20 min)
+	cd pipelines/offline && uv run python -u load_relations.py
+
+relation-edges: ## Rebuild those edges from facts already loaded (~1 min; after clickstream, hygiene or embed)
+	cd pipelines/offline && uv run python -u load_relations.py --edges-only
 
 linker:        ## Link papers, objects and videos to concepts as they arrive (needs `make api`; Ctrl-C to stop)
 	cd services/ml && uv run --extra models python -u -m tangent_ml.linker
