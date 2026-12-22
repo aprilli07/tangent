@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.IntStream;
 
 import dev.tangent.api.knowledge.KnowledgeModel;
@@ -24,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * The start screen's trails, as JSON from Redis. Signed out: today's selection from the
  * {@link TrailPool}. Signed in: made for them, and made again on the first request after what we know
- * about them, their interests, the ranker or the day changed.
+ * about them, their interests, the ranker, the experiment or the day changed.
  */
 @Service
 public class FeedService {
@@ -72,17 +73,18 @@ public class FeedService {
 		String key = "feed:user:" + user;
 		var values = redis.opsForValue().multiGet(List.of(key, TrailPool.DAY));
 		var ranker = this.ranker.active();
-		String version = values.get(1) + " " + ranker.orElse(0L) + " " + onboarding.interestsOf(user) + " " + stored.version(user);
+		var experiment = lists.running();
+		String version = values.get(1) + " " + ranker.orElse(0L) + " " + experiment.map(Experiment::id).orElse(0L) + " " + onboarding.interestsOf(user) + " " + stored.version(user);
 		String cached = values.get(0);
 		if (cached != null && cached.startsWith(version + "\n")) {
 			return cached.substring(version.length() + 1);
 		}
-		String feed = json.writeValueAsString(make(user, ranker));
+		String feed = json.writeValueAsString(make(user, ranker.orElse(null), experiment.orElse(null)));
 		redis.opsForValue().set(key, version + "\n" + feed, KEEP);
 		return feed;
 	}
 
-	private Feed make(UUID user, Optional<Long> ranker) {
+	private Feed make(UUID user, Long active, Experiment experiment) {
 		var familiar = knowledge.familiarity(user);
 		var direct = stored.direct(user);
 		var interests = Set.copyOf(onboarding.interestsOf(user));
@@ -117,13 +119,31 @@ public class FeedService {
 		all.forEach(e -> features.put(e, TrailFeatures.forReader(e.features(), e.path(), direct, familiar,
 				e.interest() != null && interests.contains(e.interest()), e.interest() == null, vectors)));
 
-		var scores = ranker.flatMap(r -> all.isEmpty() ? Optional.empty()
-				: this.ranker.scores(r, all.stream().map(features::get).toList()));
-		var chosen = scores.map(s -> TrailPool.spread(byScore(all, s), TrailPool.FEED_SIZE))
-			.orElseGet(() -> byHand(frontier, others, interests));
+		// During an experiment, that decides who gets the ranker; otherwise everyone does, if one is active.
+		String arm = experiment == null || experiment.interleaved() ? null : experiment.arm(user);
+		Long asked = experiment == null ? active : "a".equals(arm) ? null : experiment.rankerId();
+		var scores = asked == null || all.isEmpty() ? Optional.<List<Double>>empty()
+				: ranker.scores(asked, all.stream().map(features::get).toList());
+		var ranked = scores.map(s -> TrailPool.spread(byScore(all, s), TrailPool.FEED_SIZE));
 
-		var items = chosen.stream().map(e -> new FeedLists.Item(e.card().trailId(), features.get(e))).toList();
-		UUID id = items.isEmpty() ? null : lists.save(user, scores.isPresent() ? ranker.get() : null, items);
+		List<Experiment.Pick> picks;
+		if (experiment != null && experiment.interleaved() && (asked == null || ranked.isPresent())) {
+			var byHand = byHand(frontier, others, interests);
+			picks = Experiment.interleave(byHand, ranked.orElse(byHand), TrailPool.FEED_SIZE, ThreadLocalRandom.current());
+		}
+		else {
+			picks = ranked.orElseGet(() -> byHand(frontier, others, interests))
+				.stream()
+				.map(e -> new Experiment.Pick(e, null))
+				.toList();
+		}
+		var chosen = picks.stream().map(Experiment.Pick::entry).toList();
+
+		var items = picks.stream()
+			.map(p -> new FeedLists.Item(p.entry().card().trailId(), features.get(p.entry()), p.by()))
+			.toList();
+		UUID id = items.isEmpty() ? null
+				: lists.save(user, scores.isPresent() ? asked : null, experiment == null ? null : experiment.id(), arm, items);
 		boolean personal = chosen.stream().anyMatch(e -> e.interest() == null || interests.contains(e.interest()));
 		return new Feed(id, personal, chosen.stream().map(TrailPool.Entry::card).toList());
 	}

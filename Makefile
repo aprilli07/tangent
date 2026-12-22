@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -47,6 +47,18 @@ ranker-off:    ## Back to the hand-written order
 
 ranker-sim:    ## Check the ranker's training and its bar on made-up readers (touches no data)
 	cd services/ml && uv run python -m tangent_ml.ranker.simulate
+
+experiment-start: ## Test the hand-written order against the best ranker: NAME=..., KIND=interleave|split, READERS=n, SAME=1 (both the same)
+	cd services/ml && uv run python -m tangent_ml.experiment.run start $(or $(NAME),$(error Give it a name: NAME=...)) --kind $(or $(KIND),interleave) $(if $(READERS),--readers $(READERS)) $(if $(SAME),--same)
+
+experiment:    ## How the latest experiment is going, and its result once enough readers had their week (NAME=... for an older one)
+	cd services/ml && uv run python -m tangent_ml.experiment.run report $(NAME)
+
+experiment-stop: ## Stop the running experiment (USE=1 switches the ranker on if it won)
+	cd services/ml && uv run python -m tangent_ml.experiment.run stop $(if $(USE),--use)
+
+experiment-sim: ## Check the experiments on made-up readers (touches no data, ~1 min)
+	cd services/ml && uv run python -m tangent_ml.experiment.simulate
 
 openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
 	cd services/ingest && uv run python -u -m tangent_ingest openalex
@@ -133,3 +145,6 @@ test:
 	cd services/api && ./gradlew test
 	cd services/ml && uv run pytest -q
 	cd services/ingest && uv run pytest -q
+
+test-db:       ## The ML tests that need tables, in a database made for them and dropped again (needs `make up`)
+	cd services/ml && TEST_DATABASE_URL=postgresql://tangent:tangent@localhost:5432/postgres uv run pytest -q

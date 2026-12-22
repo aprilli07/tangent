@@ -105,9 +105,9 @@ public class TrailPool {
 		var popular = spread(pool, FEED_SIZE);
 		var items = popular.stream()
 			.map(e -> new FeedLists.Item(e.card().trailId(),
-					TrailFeatures.forReader(e.features(), e.path(), Map.of(), Map.of(), false, false, Map.of())))
+					TrailFeatures.forReader(e.features(), e.path(), Map.of(), Map.of(), false, false, Map.of()), null))
 			.toList();
-		var feed = new Feed(lists.save(null, null, items), false, popular.stream().map(Entry::card).toList());
+		var feed = new Feed(lists.save(null, null, null, null, items), false, popular.stream().map(Entry::card).toList());
 		redis.opsForValue().multiSet(Map.of(POOL, json.writeValueAsString(pool), POPULAR,
 				json.writeValueAsString(feed), DAY, day.toString()));
 		log.info("Trail pool: {} trails, {} topics led nowhere, {} ms", pool.size(), skipped,

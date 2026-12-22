@@ -233,6 +233,39 @@ make ranker-sim     # check the training and the bar on made-up readers
 With made-up readers, 20 runs each: random clicks never cleared the bar; a clear common taste always did at
 200 lists; a weak one did in 4 of 20 runs at 200 lists, 17 at 500 and 20 at 1,500.
 
+### Experiments
+
+Whether people really prefer a ranker's order (b) to the hand-written one (a) takes a test on signed-in readers:
+
+- **`interleave`** (the default): everyone gets one list in which both orders take turns picking, and chance
+  decides who picks first. What people open shows which order they prefer. Needs the fewest readers, but can only
+  compare orders.
+- **`split`:** a hash of the account and the test's name puts each reader in one of two groups for the whole
+  test. Compares how many trails they finish.
+
+```bash
+make experiment-start NAME=first-ranker          # KIND=split, READERS=50; SAME=1 compares a with itself
+make experiment                                  # how it is going, and the result once there is one
+make experiment-stop                             # USE=1 switches the ranker on for everyone if it won
+make experiment-sim                              # check the tests on made-up readers
+```
+
+Only a ranker that passed `make ranker` can be tested, one test at a time. How many readers count is fixed at the
+start (200 interleaved, 710 split), each for 7 days from the first list they see, and **there is no result before
+that**. With made-up readers and two identical orders, looking after every 10 readers and stopping at a winner found
+one in 19% of tests; waiting found one in about 5%, as it should. The report also warns if the groups are too uneven
+to be chance, or if lists went without the ranker because the ML service was down.
+
+How often a better order was noticed, in 1,000 tests each on made-up readers. "A bit" is 1.4 finished trails per
+reader instead of 1.1, "much" is 1.8:
+
+| Readers | A bit better: interleave | split | Much better: interleave | split |
+|---|---|---|---|---|
+| 50 | 22% | 11% | 82% | 37% |
+| 100 | 41% | 20% | 98% | 59% |
+| 200 | 70% | 34% | 100% | 91% |
+| 710 | 100% | 84% | 100% | 100% |
+
 ### Sign-in
 
 Optional: everything works signed out. Supabase signs people in with Google, and the API checks the

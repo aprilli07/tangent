@@ -97,6 +97,23 @@ class FeedIT {
 				ON CONFLICT DO NOTHING""", src, dst, weight);
 	}
 
+	private long experiment(String name, String kind, Long ranker) {
+		jdbc.update("UPDATE experiments SET stopped_at = now() WHERE stopped_at IS NULL");
+		return jdbc.queryForObject("""
+				INSERT INTO experiments (name, kind, ranker_id, readers, days) VALUES (?, ?, ?, 20, 7) RETURNING id""", Long.class,
+				name, kind, ranker);
+	}
+
+	private Feed feedDuring(JwtRequestPostProcessor who, String name, Long ranker) throws Exception {
+		experiment(name, "interleave", ranker);
+		return feed(who);
+	}
+
+	private List<String> picks(Feed feed) {
+		return jdbc.queryForList("""
+				SELECT item->>'pick' FROM feed_lists, jsonb_array_elements(items) AS item WHERE id = ?""", String.class, feed.id());
+	}
+
 	@Test
 	void popularTrailsAreMadeInAdvanceAndPersonalOnesFollowWhatTheyKnow() throws Exception {
 		assertThat(feed(null)).isEqualTo(new Feed(null, false, List.of())); // before the first night
@@ -163,6 +180,26 @@ class FeedIT {
 		jdbc.update("INSERT INTO ranker_models (model, features, metrics, active) VALUES ('x', '{clicks}', '{}', true)");
 		assertThat(feed(reader).trails()).isEqualTo(personal.trails());
 		jdbc.update("DELETE FROM ranker_models");
+
+		// In a test they keep one group, recorded even though its ranker can't be asked.
+		long ranker = jdbc.queryForObject("""
+				INSERT INTO ranker_models (model, features, metrics) VALUES ('x', '{clicks}', '{}') RETURNING id""", Long.class);
+		long split = experiment("feed-split", "split", ranker);
+		String arm = new Experiment(split, "feed-split", false, ranker).arm(user);
+		var tested = feed(reader);
+		assertThat(tested.trails()).isEqualTo(personal.trails());
+		assertThat(jdbc.queryForMap("SELECT experiment_id, arm, ranker_id FROM feed_lists WHERE id = ?", tested.id()))
+			.containsEntry("experiment_id", split)
+			.containsEntry("arm", arm)
+			.containsEntry("ranker_id", null);
+
+		// Interleaved, both orders pick; without the ranker nobody gets credit.
+		assertThat(picks(feedDuring(reader, "feed-mixed", null))).hasSizeGreaterThan(1).contains("a", "b");
+		assertThat(picks(feedDuring(reader, "feed-mixed-down", ranker))).isNotEmpty().containsOnlyNulls();
+		jdbc.update("UPDATE experiments SET stopped_at = now() WHERE stopped_at IS NULL");
+		assertThat(jdbc.queryForMap("SELECT experiment_id, arm FROM feed_lists WHERE id = ?", feed(reader).id()))
+			.containsEntry("experiment_id", null)
+			.containsEntry("arm", null);
 
 		// A trail whose topic they have read is not offered again.
 		knowledge.record(user, List.of(octopus.getFirst()), Evidence.VIEWED, Instant.now());
