@@ -32,7 +32,7 @@ def run(conn: psycopg.Connection, use: bool = False) -> bool:
     result = evaluate(lists)
     names = names_in(lists)
     model = train(lists, names)
-    print(f"NDCG@10, on readers the ranker had not seen: by hand {result.by_hand:.3f}, ranker {result.ranker:.3f}, "
+    print(f"NDCG@10, on readers the ranker had not seen: as shown {result.by_hand:.3f}, ranker {result.ranker:.3f}, "
           f"difference {result.low:+.3f} to {result.high:+.3f} (95%)")
     gains = sorted(zip(model.feature_importance("gain"), names, strict=True), reverse=True)
     print("what it uses most: " + ", ".join(n for g, n in gains[:6] if g > 0))
