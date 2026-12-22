@@ -1,10 +1,14 @@
 package dev.tangent.api.feed;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.web.servlet.MockMvc;
@@ -94,7 +99,7 @@ class FeedIT {
 
 	@Test
 	void popularTrailsAreMadeInAdvanceAndPersonalOnesFollowWhatTheyKnow() throws Exception {
-		assertThat(feed(null)).isEqualTo(new Feed(false, List.of())); // before the first night
+		assertThat(feed(null)).isEqualTo(new Feed(null, false, List.of())); // before the first night
 
 		var octopus = trailFrom(concept("Octopus", 0.2), "Feed Octopus"); // both are onboarding topics
 		var jazz = trailFrom(concept("Jazz", 0.2), "Feed Jazz");
@@ -116,6 +121,17 @@ class FeedIT {
 		assertThat(pool.rebuild()).isEqualTo(made);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM trails", Long.class)).isEqualTo(saved);
 
+		// What the app reports about the list is accepted and stored, ready for training.
+		mvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content("""
+				{"events":[{"eventId":"%s","type":"feed_view","occurredAt":"%s","props":{"feedId":"%s","seen":2}},
+				           {"eventId":"%s","type":"feed_open","trailId":"%s","occurredAt":"%s","props":{"feedId":"%s","position":0}}]}
+				""".formatted(UUID.randomUUID(), Instant.now(), popular.id(), UUID.randomUUID(), card.trailId(), Instant.now(),
+				popular.id()))).andExpect(status().is2xxSuccessful());
+		await().atMost(Duration.ofSeconds(30))
+			.untilAsserted(() -> assertThat(jdbc.queryForObject("""
+					SELECT count(*) FROM interaction_events e JOIN feed_lists f ON f.id::text = e.props->>'feedId'
+					WHERE f.id = ? AND e.type IN ('feed_view', 'feed_open')""", Long.class, popular.id())).isEqualTo(2));
+
 		// Someone new gets today's selection, but not as theirs.
 		var reader = jwt().jwt(t -> t.subject("feed-1"));
 		assertThat(feed(reader).personal()).isFalse();
@@ -132,6 +148,21 @@ class FeedIT {
 		assertThat(personal.personal()).isTrue();
 		assertThat(personal.trails().getFirst().title()).isEqualTo("Feed Next");
 		assertThat(personal.trails().getFirst().reason()).isEqualTo("Because you know Feed Known");
+
+		// What was offered is kept with what the ranker would have known; a ranker that can't be asked changes nothing.
+		var row = jdbc.queryForMap("""
+				SELECT user_id, ranker_id, items->0->>'trailId' AS first, items->0->'features'->>'frontier' AS frontier,
+				       (items->0->'features'->>'closest_known')::float8 AS closest, jsonb_array_length(items) AS size
+				FROM feed_lists WHERE id = ?""", personal.id());
+		assertThat(row).containsEntry("user_id", user)
+			.containsEntry("ranker_id", null)
+			.containsEntry("first", personal.trails().getFirst().trailId().toString())
+			.containsEntry("frontier", "1.0")
+			.containsEntry("size", personal.trails().size());
+		assertThat((double) row.get("closest")).isCloseTo(0.7, org.assertj.core.data.Offset.offset(0.01));
+		jdbc.update("INSERT INTO ranker_models (model, features, metrics, active) VALUES ('x', '{clicks}', '{}', true)");
+		assertThat(feed(reader).trails()).isEqualTo(personal.trails());
+		jdbc.update("DELETE FROM ranker_models");
 
 		// A trail whose topic they have read is not offered again.
 		knowledge.record(user, List.of(octopus.getFirst()), Evidence.VIEWED, Instant.now());

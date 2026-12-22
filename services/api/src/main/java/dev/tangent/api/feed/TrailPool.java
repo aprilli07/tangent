@@ -47,23 +47,28 @@ public class TrailPool {
 	/** A new day starts at 3 in the morning, when the fewest people would see the feed change. */
 	private static final Duration NEW_DAY = Duration.ofHours(3);
 
-	/** @param interest slug of the interest its topic belongs to */
-	record Entry(String interest, List<Long> path, FeedCard card) {
+	/**
+	 * @param interest slug of the interest its topic belongs to
+	 * @param features what the ranker knows about it that is the same for every reader
+	 */
+	record Entry(String interest, List<Long> path, FeedCard card, Map<String, Double> features) {
 	}
 
 	private final OnboardingTopics topics;
 	private final ConceptRepository concepts;
 	private final TrailBuilder builder;
 	private final TrailRepository trails;
+	private final FeedLists lists;
 	private final StringRedisTemplate redis;
 	private final ObjectMapper json;
 
 	public TrailPool(OnboardingTopics topics, ConceptRepository concepts, TrailBuilder builder, TrailRepository trails,
-			StringRedisTemplate redis, ObjectMapper json) {
+			FeedLists lists, StringRedisTemplate redis, ObjectMapper json) {
 		this.topics = topics;
 		this.concepts = concepts;
 		this.builder = builder;
 		this.trails = trails;
+		this.lists = lists;
 		this.redis = redis;
 		this.json = json;
 	}
@@ -87,7 +92,7 @@ public class TrailPool {
 			List<Entry> entries = new ArrayList<>();
 			for (Concept seed : concepts.findByTitles(titles)) {
 				var card = card(seed, interest.name(), Map.of());
-				card.ifPresent(m -> entries.add(new Entry(interest.slug(), m.path(), m.card())));
+				card.ifPresent(m -> entries.add(new Entry(interest.slug(), m.path(), m.card(), m.features())));
 				skipped += card.isEmpty() ? 1 : 0;
 			}
 			byInterest.put(interest.slug(), entries);
@@ -97,15 +102,20 @@ public class TrailPool {
 			log.warn("No trails for the feed: are the onboarding topics loaded?");
 			return 0;
 		}
-		var popular = spread(pool, FEED_SIZE).stream().map(Entry::card).toList();
+		var popular = spread(pool, FEED_SIZE);
+		var items = popular.stream()
+			.map(e -> new FeedLists.Item(e.card().trailId(),
+					TrailFeatures.forReader(e.features(), e.path(), Map.of(), Map.of(), false, false, Map.of())))
+			.toList();
+		var feed = new Feed(lists.save(null, null, items), false, popular.stream().map(Entry::card).toList());
 		redis.opsForValue().multiSet(Map.of(POOL, json.writeValueAsString(pool), POPULAR,
-				json.writeValueAsString(new Feed(false, popular)), DAY, day.toString()));
+				json.writeValueAsString(feed), DAY, day.toString()));
 		log.info("Trail pool: {} trails, {} topics led nowhere, {} ms", pool.size(), skipped,
 				(System.nanoTime() - start) / 1_000_000);
 		return pool.size();
 	}
 
-	record Made(List<Long> path, FeedCard card) {
+	record Made(List<Long> path, FeedCard card, Map<String, Double> features) {
 	}
 
 	/** A trail from this seed, saved so it can be opened; empty if the seed leads nowhere. */
@@ -114,7 +124,8 @@ public class TrailPool {
 			var steps = concepts.findAllById(built.path());
 			String picture = steps.stream().map(Concept::thumbnailUrl).filter(u -> u != null).findFirst().orElse(null);
 			return new Made(built.path(), new FeedCard(trails.saveOnce(seed.title(), built.score(), built.path()), seed.title(),
-					reason, steps.stream().skip(1).map(Concept::title).toList(), picture));
+					reason, steps.stream().skip(1).map(Concept::title).toList(), picture),
+					TrailFeatures.ofTrail(built, steps, builder.features()));
 		});
 	}
 
