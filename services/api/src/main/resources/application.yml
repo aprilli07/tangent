@@ -1,6 +1,8 @@
 spring:
   application:
     name: tangent-api
+  config:
+    import: "optional:file:../../.env[.properties]"   # the repo's .env, when started from services/api
   mvc:
     problemdetails:
       enabled: true   # errors come back as RFC 9457 JSON with a `detail` field
@@ -40,6 +42,7 @@ management:
 
 tangent:
   ml-base-url: http://localhost:8000
+  supabase-url: ${SUPABASE_URL:}   # who signs people in; blank = nobody can, and the rest still works
   topics:
     user-events: user.events
     wikipedia-content: raw.content.wikipedia

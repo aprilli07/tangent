@@ -106,7 +106,7 @@ the app. The API side is `GET /api/trails/<id>`.
 
 The start screen suggests topics as you type (`GET /api/concepts/search`: exact title or its
 singular first, then case-insensitive prefixes ranked by Wikipedia link clicks, then fuzzy matches
-for typos). Saved cards and cards marked "Know it" stay on the device (no accounts yet), and every
+for typos). Saved cards and cards marked "Know it" stay on the device (signed in or not), and every
 event carries an anonymous device id and the trail id. Until the Postgres sink (task 3.3), events
 live only in Redpanda, which `make topics` sets to keep them indefinitely.
 
@@ -142,6 +142,21 @@ load them.
 So facts give obscure concepts somewhere to go, but don't make their trails more coherent: those
 still wander far more often than trails from well-read concepts. Three of the 50 evaluation trails
 changed.
+
+### Sign-in
+
+Optional: everything works signed out. Supabase signs people in with Google, and the API checks the
+token it issues (`SecurityConfig`). An account gets a row in `users` (Google name, no email) and its
+events are filed under it, with the device id kept in `props.deviceId`. To set it up:
+
+1. Create a Supabase project (free) and put its URL and publishable key in `.env`.
+2. In Google Cloud, create an OAuth client of type *Web application* whose redirect URI is the
+   callback URL on Supabase's Google provider page. Paste its ID and secret into that page.
+3. In Supabase, under Authentication → URL Configuration, allow `http://localhost:8081/**`; for a
+   phone, also `exp://**` (Expo Go, development only) and `tangent://**` (a build of the app).
+4. Restart the API and the app.
+
+New API paths need a sign-in unless `SecurityConfig` lists them as open.
 
 ### Papers
 

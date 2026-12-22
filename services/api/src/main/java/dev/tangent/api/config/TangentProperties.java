@@ -7,7 +7,7 @@ import dev.tangent.api.trail.TrailScoring;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "tangent")
-public record TangentProperties(String mlBaseUrl, Topics topics, Trails trails) {
+public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics topics, Trails trails) {
 
 	/**
 	 * @param mediaContent comma-separated topics of non-Wikipedia sources (papers, museum objects,

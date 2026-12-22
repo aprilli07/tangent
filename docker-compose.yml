@@ -60,6 +60,7 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       TANGENT_ML_BASE_URL: http://ml:8000
+      SUPABASE_URL: ${SUPABASE_URL:-}
     ports: ["8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }

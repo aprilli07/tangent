@@ -1,5 +1,5 @@
-// What stays on this device: an anonymous id, saved cards and cards marked "Know it". There are no
-// accounts yet; the id only groups one device's events (e.g. trails completed per person).
+// What stays on this device: an anonymous id, saved cards and cards marked "Know it". The id
+// groups the events of someone who isn't signed in (auth.ts).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
