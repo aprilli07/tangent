@@ -3,7 +3,9 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Always the repo-root .env of this project, never one found relative to the current directory.
-REPO_ENV = Path(__file__).resolve().parents[3] / ".env"
+# None in the Docker image, which has no repo around it and gets its settings from the environment.
+_folders = Path(__file__).resolve().parents
+REPO_ENV = _folders[3] / ".env" if len(_folders) > 3 else None
 
 
 class Settings(BaseSettings):

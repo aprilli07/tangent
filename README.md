@@ -209,6 +209,30 @@ make knowledge   # per account: knowledge, frontier, start screen, and trails wi
 - The same steps always get the same trail id, so nightly runs don't fill the database.
 - No bridges are written ahead of time, because each one costs money. They are written when a trail is opened.
 
+### Learning the order
+
+Which trails come first is decided by hand-written rules until a trained ranker beats them.
+
+- **What it learns from:** the API records every list it offers with each trail's features (`feed_lists`,
+  `TrailFeatures`). The app reports how far down the reader looked (`feed_view`: on screen for a second) and
+  what they opened (`feed_open`). Labels: 0 passed over, 1 opened, 2 finished, 3 saved from.
+- **Training** (`services/ml/tangent_ml/ranker`): LightGBM LambdaMART, compared by NDCG@10 with the order people
+  were shown, always on readers it was not trained on. The shown order has a head start, because people open
+  what is on top.
+- **The bar:** at least 200 lists that something was opened from, by at least 20 readers, and a 95% interval
+  of the gain entirely above zero. A ranker that doesn't clear it can't be switched on.
+- **Serving:** the API asks the ML service (`POST /rank`) when it makes a signed-in reader's start screen. If the
+  service is down, the hand-written order is used. Signed-out readers keep the daily selection.
+
+```bash
+make ranker         # train and compare; USE=1 switches it on if it wins
+make ranker-off     # back to the hand-written order
+make ranker-sim     # check the training and the bar on made-up readers
+```
+
+With made-up readers, 20 runs each: random clicks never cleared the bar; a clear common taste always did at
+200 lists; a weak one did in 4 of 20 runs at 200 lists, 17 at 500 and 20 at 1,500.
+
 ### Sign-in
 
 Optional: everything works signed out. Supabase signs people in with Google, and the API checks the

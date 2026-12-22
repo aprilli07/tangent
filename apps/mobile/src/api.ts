@@ -86,6 +86,8 @@ export type EventType =
   | 'skip'
   | 'share'
   | 'trail_complete'
+  | 'feed_view'
+  | 'feed_open'
   | 'onboarding_start'
   | 'onboarding_complete'
   | 'onboarding_skip';
@@ -105,7 +107,8 @@ export async function generateTrail(seedTitle: string, length = 6): Promise<Trai
 
 // A trail on the start screen, ready to open by id. `stops` are the titles after the first.
 export type FeedCard = { trailId: string; title: string; reason: string; stops: string[]; thumbnailUrl: string | null };
-export type Feed = { personal: boolean; trails: FeedCard[] };
+// `id` names the list in feed_view and feed_open events.
+export type Feed = { id: string | null; personal: boolean; trails: FeedCard[] };
 
 // Today's trails, or this person's when signed in. Null on any failure: the start screen works without.
 export async function getFeed(): Promise<Feed | null> {

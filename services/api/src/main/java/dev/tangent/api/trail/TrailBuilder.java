@@ -83,6 +83,11 @@ public class TrailBuilder {
 		return Optional.of(new Built(chosen.path(), chosen.score(), chosen.breakdown(), picked.media()));
 	}
 
+	/** Embeddings, from wherever trails are searched. */
+	public ConceptFeatures features() {
+		return snapshots.current().<ConceptFeatures>map(g -> g).orElse(concepts);
+	}
+
 	/** The media for a trail whose steps are already decided. */
 	public List<Attachment> mediaFor(List<Long> path) {
 		var m = settings.media();

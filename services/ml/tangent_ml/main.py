@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from .bridges import BridgeService, LlmUnavailable, OpenRouter, PostgresBridgeStore, UnknownConcept
 from .judge import JUDGE_MODEL, make_checker
+from .ranker.serve import RankerStore, UnknownRanker
 from .settings import settings
 
 
@@ -19,6 +20,7 @@ async def lifespan(app: FastAPI):
     llm = OpenRouter(app.state.http, settings.openrouter_api_key, settings.llm_model, settings.llm_max_concurrency)
     checker = make_checker(llm) if settings.judge_bridges else None
     app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm, checker, JUDGE_MODEL)
+    app.state.rankers = RankerStore(app.state.pool)
     yield
     await app.state.pool.close()
     await app.state.http.aclose()
@@ -88,6 +90,20 @@ class PrefetchRequest(BaseModel):
 async def prefetch(req: PrefetchRequest) -> dict[str, int]:
     """Starts generating bridges in the background and returns at once (the API calls this per trail)."""
     return {"scheduled": app.state.bridges.prefetch([(p.src_id, p.dst_id) for p in req.pairs])}
+
+
+class RankRequest(BaseModel):
+    model: int
+    rows: list[dict[str, float]] = Field(min_length=1, max_length=1000)
+
+
+@app.post("/rank")
+async def rank(req: RankRequest) -> dict[str, list[float]]:
+    """How much a reader is expected to want each trail, higher first; `rows` are the trails' features."""
+    try:
+        return {"scores": await app.state.rankers.score(req.model, req.rows)}
+    except UnknownRanker as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @app.get("/bridges/stats")

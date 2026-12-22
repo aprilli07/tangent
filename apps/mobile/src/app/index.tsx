@@ -1,5 +1,5 @@
 import { Link, router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import {
   ActivityIndicator,
@@ -62,8 +62,56 @@ function useFeed(reader: string | null, ready: boolean): Feed | null {
   return feed && feed.reader === reader ? feed.value : null;
 }
 
+// Tells the API how many of the trails were on screen for a second or more, counting from the top, so the
+// ranker learns from what was passed over and not from what was never seen.
+function useSeen(feed: Feed | null, windowHeight: number) {
+  const tops = useRef<number[]>([]);
+  const listTop = useRef(0);
+  const scrolled = useRef(0);
+  const told = useRef<{ id: string | null; seen: number }>({ id: null, seen: 0 });
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  function tell() {
+    if (!feed?.id) return;
+    if (told.current.id !== feed.id) told.current = { id: feed.id, seen: 0 };
+    const bottom = scrolled.current + windowHeight - listTop.current;
+    // A card counts once its title is on screen.
+    const seen = feed.trails.filter((_, i) => tops.current[i] !== undefined && tops.current[i] + 48 < bottom).length;
+    if (seen <= told.current.seen) return;
+    told.current.seen = seen;
+    track('feed_view', undefined, undefined, { feedId: feed.id, seen });
+  }
+  function rest() {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(tell, 1000);
+  }
+  useEffect(() => {
+    rest();
+    return () => clearTimeout(timer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feed]);
+
+  return {
+    onListTop: (y: number) => {
+      listTop.current = y;
+    },
+    onCardTop: (i: number, y: number) => {
+      tops.current[i] = y;
+    },
+    onScroll: (y: number) => {
+      scrolled.current = y;
+      rest();
+    },
+    onOpen: (i: number) => {
+      tell();
+      if (feed?.id) track('feed_open', undefined, feed.trails[i].trailId, { feedId: feed.id, position: i });
+    },
+  };
+}
+
 export default function Home() {
-  const width = Math.min(useWindowDimensions().width, MAX_CONTENT_WIDTH);
+  const window = useWindowDimensions();
+  const width = Math.min(window.width, MAX_CONTENT_WIDTH);
   const store = useStore();
   const { saved } = store;
   const { status, account } = useAuth();
@@ -73,6 +121,7 @@ export default function Home() {
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const feed = useFeed(account?.id ?? null, status !== 'loading');
+  const seen = useSeen(feed, window.height);
   const suggestions = useSuggestions(picked === query ? '' : query);
 
   async function start(title: string) {
@@ -96,7 +145,12 @@ export default function Home() {
 
   return (
     <SafeAreaView style={shared.screen}>
-      <ScrollView style={{ width }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        style={{ width }}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={100}
+        onScroll={(e) => seen.onScroll(e.nativeEvent.contentOffset.y)}
+      >
         <View style={styles.header}>
           <Text style={shared.logo}>Tangent</Text>
           <View style={styles.nav}>
@@ -203,14 +257,18 @@ export default function Home() {
         )}
 
         {!loading && !query.trim() && !!feed?.trails.length && (
-          <View style={styles.examples}>
+          <View style={styles.examples} onLayout={(e) => seen.onListTop(e.nativeEvent.layout.y)}>
             <Text style={styles.feedTitle}>{feed.personal ? 'For you' : "Today's trails"}</Text>
-            {feed.trails.map((t) => (
+            {feed.trails.map((t, i) => (
               <Pressable
                 accessibilityRole="button"
                 key={t.trailId}
                 style={({ pressed }) => [styles.feedCard, pressed && styles.pressed]}
-                onPress={() => router.push({ pathname: '/trail/[id]', params: { id: t.trailId } })}
+                onLayout={(e) => seen.onCardTop(i, e.nativeEvent.layout.y)}
+                onPress={() => {
+                  seen.onOpen(i);
+                  router.push({ pathname: '/trail/[id]', params: { id: t.trailId } });
+                }}
               >
                 {t.thumbnailUrl ? (
                   <Image source={{ uri: t.thumbnailUrl }} style={styles.feedImage} />

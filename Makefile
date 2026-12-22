@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -38,6 +38,15 @@ knowledge:     ## What we think each account knows, what's next for them, their 
 	@cd services/api && ./gradlew -q bootJar && java -jar build/libs/api-0.0.1-SNAPSHOT.jar --server.port=0 --tangent.knowledge.report=true \
 	  --tangent.trails.in-memory=false --tangent.trails.nightly-pool=false --tangent.loaders.summary.enabled=false --tangent.loaders.content.enabled=false \
 	  --tangent.loaders.links.enabled=false --tangent.loaders.events.enabled=false --logging.level.root=ERROR --spring.main.banner-mode=off
+
+ranker:        ## Train the trail ranker on what people did and compare it with the hand-written order (USE=1 switches it on if it wins)
+	cd services/ml && uv run python -m tangent_ml.ranker.train $(if $(USE),--use)
+
+ranker-off:    ## Back to the hand-written order
+	cd services/ml && uv run python -m tangent_ml.ranker.train --off
+
+ranker-sim:    ## Check the ranker's training and its bar on made-up readers (touches no data)
+	cd services/ml && uv run python -m tangent_ml.ranker.simulate
 
 openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
 	cd services/ingest && uv run python -u -m tangent_ingest openalex

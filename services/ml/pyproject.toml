@@ -11,13 +11,13 @@ dependencies = [
     "psycopg[binary,pool]>=3.2",
     "confluent-kafka>=2.5",
     "numpy>=1.26",
+    "lightgbm>=4.5",
 ]
 
 [project.optional-dependencies]
-# Heavy (pulls PyTorch). Install with `uv sync --extra models` when you start embedding/ranking.
+# Heavy (pulls PyTorch). Install with `uv sync --extra models` when you start embedding.
 models = [
     "sentence-transformers>=3.0",
-    "lightgbm>=4.5",
 ]
 
 [dependency-groups]

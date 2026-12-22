@@ -1673,6 +1673,7 @@ dependencies = [
     { name = "confluent-kafka" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "lightgbm" },
     { name = "numpy" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
@@ -1681,7 +1682,6 @@ dependencies = [
 
 [package.optional-dependencies]
 models = [
-    { name = "lightgbm" },
     { name = "sentence-transformers" },
 ]
 
@@ -1697,7 +1697,7 @@ requires-dist = [
     { name = "confluent-kafka", specifier = ">=2.5" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "lightgbm", marker = "extra == 'models'", specifier = ">=4.5" },
+    { name = "lightgbm", specifier = ">=4.5" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.4" },
