@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile phone web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile phone web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -17,11 +17,17 @@ psql:
 
 topics:        ## Create Kafka topics used by the pipeline
 	docker compose exec redpanda rpk topic create raw.content.wikipedia raw.content.youtube raw.content.openalex raw.content.met raw.content.smithsonian content.linked user.events wiki.recentchange raw.content.wikipedia-dlt -p 3 || true
-	@# User events are the only copy until the Postgres sink (task 3.3): keep them, not the default 7 days.
+	@# Keep user events for good, not the default 7 days: knowledge and trends can be rebuilt by replaying them.
 	docker compose exec redpanda rpk topic alter-config user.events --set retention.ms=-1
 
 trail-stats:   ## Trails completed per device, and onboarding completion and time, from user events
 	docker compose exec -T redpanda rpk topic consume user.events -o :end -f '%v\n' | python3 pipelines/offline/trail_stats.py
+
+lag:           ## How far each consumer is behind (LAG should be 0); same in the console at :8088/groups
+	@docker compose exec -T redpanda rpk group describe -r 'tangent-.*' | awk '/^GROUP /{g=$$2} /^STATE /{s=$$2} /^TOTAL-LAG/{printf "%-30s %-8s %s behind\n", g, s, $$2}'
+
+replay-events: ## Read all user events again from the start (stop the API first; changes nothing if all is well)
+	@for g in tangent-event-sink tangent-knowledge tangent-trending; do docker compose exec -T redpanda rpk group seek $$g --to start || exit 1; done
 
 openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
 	cd services/ingest && uv run python -u -m tangent_ingest openalex

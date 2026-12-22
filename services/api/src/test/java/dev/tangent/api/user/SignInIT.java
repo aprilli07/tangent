@@ -122,9 +122,8 @@ class SignInIT {
 			long deadline = System.currentTimeMillis() + 20_000;
 			while (System.currentTimeMillis() < deadline) {
 				for (var record : consumer.poll(Duration.ofMillis(500))) {
-					JsonNode event = json.readTree(record.value());
-					if (eventId.toString().equals(event.get("eventId").asString())) {
-						return event;
+					if (record.value().contains(eventId.toString())) { // other tests publish here too, some of it broken
+						return json.readTree(record.value());
 					}
 				}
 			}
