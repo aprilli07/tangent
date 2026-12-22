@@ -10,6 +10,7 @@ public class WebConfig implements WebMvcConfigurer {
 	/** Lets the Expo web build and the Next.js dev server call the API locally. Tighten for prod. */
 	@Override
 	public void addCorsMappings(CorsRegistry registry) {
-		registry.addMapping("/api/**").allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*");
+		registry.addMapping("/api/**").allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*")
+			.allowedMethods("GET", "POST", "PUT");
 	}
 }

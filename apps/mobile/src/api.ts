@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 
-import { authHeader } from './auth';
-import { deviceId } from './store';
+import { authHeader, signedInId } from './auth';
+import { currentOnboarding, deviceId, markOnboarded, ready } from './store';
 
 // On a phone, localhost is the phone itself: `make phone` sets this to the laptop's network name.
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080';
@@ -70,7 +70,17 @@ export type Trail = {
 };
 
 export type EventType =
-  'card_view' | 'know_it' | 'go_deeper' | 'branch' | 'save' | 'skip' | 'share' | 'trail_complete';
+  | 'card_view'
+  | 'know_it'
+  | 'go_deeper'
+  | 'branch'
+  | 'save'
+  | 'skip'
+  | 'share'
+  | 'trail_complete'
+  | 'onboarding_start'
+  | 'onboarding_complete'
+  | 'onboarding_skip';
 
 export async function generateTrail(seedTitle: string, length = 6): Promise<Trail> {
   const res = await call('/api/trails/generate', {
@@ -115,10 +125,44 @@ export async function fetchBridge(srcId: number, dstId: number): Promise<Bridge 
   }
 }
 
-// Tells the API who signed in, which creates their user row. If it fails, their first event does it.
-export async function registerAccount(): Promise<void> {
+export type Interest = { slug: string; name: string; emoji: string };
+
+export async function getInterests(): Promise<Interest[]> {
+  const res = await call('/api/onboarding/interests');
+  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+  return res.json();
+}
+
+// About 15 topics from these interests, to sort into "know it" and "new to me".
+export async function getOnboardingCards(interests: string[]): Promise<Concept[]> {
+  const res = await call(`/api/onboarding/cards?interests=${interests.map(encodeURIComponent).join(',')}`);
+  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+  return res.json();
+}
+
+// Tells the API who signed in, which creates their user row, and gives them the welcome answers from
+// this device if nobody has them yet. If it fails, the next start or sign-in tries again.
+export async function syncAccount(): Promise<void> {
   try {
-    await fetch(`${API_URL}/api/me`, { headers: await authHeader() });
+    await ready;
+    const headers = await authHeader();
+    const res = await fetch(`${API_URL}/api/me`, { headers });
+    if (!res.ok) return;
+    const me: { onboarded: boolean } = await res.json();
+    const account = signedInId();
+    if (!account) return;
+    const answers = currentOnboarding();
+    if (answers && !answers.account) {
+      const { interests, known, unknown } = answers;
+      const saved = await fetch(`${API_URL}/api/me/onboarding`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ interests, known, unknown }),
+      });
+      if (saved.ok) markOnboarded(account, answers);
+    } else if (me.onboarded) {
+      markOnboarded(account);
+    }
   } catch {
     // offline: nothing to show, nothing lost
   }

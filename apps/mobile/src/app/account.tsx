@@ -41,6 +41,11 @@ export default function AccountScreen() {
                   <Text style={styles.primaryText}>Start a trail</Text>
                 </Pressable>
               </Link>
+              <Link href="/welcome" asChild>
+                <Pressable accessibilityRole="button" style={shared.pill}>
+                  <Text style={shared.pillText}>Change my interests</Text>
+                </Pressable>
+              </Link>
               <Pressable accessibilityRole="button" style={shared.pill} disabled={busy} onPress={() => run(signOut)}>
                 <Text style={shared.pillText}>Sign out</Text>
               </Pressable>

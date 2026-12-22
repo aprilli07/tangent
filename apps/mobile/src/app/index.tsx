@@ -14,10 +14,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, Concept, generateTrail, searchTopics } from '../api';
+import { ApiError, Concept, generateTrail, searchTopics, track } from '../api';
 import { useAuth } from '../auth';
 import { MAX_CONTENT_WIDTH, shared } from '../layout';
-import { useStore } from '../store';
+import { dismissWelcome, needsWelcome, useStore } from '../store';
 
 // Shown while the box is empty, so a first-time visitor doesn't have to guess Wikipedia titles.
 const EXAMPLES = ['Octopus', 'Silk Road', 'Black hole', 'Jazz', 'Leonardo da Vinci', 'Coffee', 'Vikings', 'Origami'];
@@ -46,8 +46,10 @@ function useSuggestions(query: string): Concept[] {
 
 export default function Home() {
   const width = Math.min(useWindowDimensions().width, MAX_CONTENT_WIDTH);
-  const { saved } = useStore();
+  const store = useStore();
+  const { saved } = store;
   const { status, account } = useAuth();
+  const welcome = status !== 'loading' && needsWelcome(store, account?.id ?? null);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -96,6 +98,29 @@ export default function Home() {
           </View>
         </View>
         <Text style={styles.tagline}>Pick a topic. Follow where curious people went next.</Text>
+        {welcome && (
+          <View style={styles.welcome}>
+            <Text style={styles.welcomeTitle}>New here?</Text>
+            <Text style={styles.welcomeText}>
+              Pick what you&apos;re into and sort 15 topics by whether you know them. It takes about a minute.
+            </Text>
+            <View style={styles.nav}>
+              <Pressable accessibilityRole="button" style={styles.welcomeGo} onPress={() => router.push('/welcome')}>
+                <Text style={styles.goText}>Let&apos;s go</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={shared.pill}
+                onPress={() => {
+                  track('onboarding_skip');
+                  dismissWelcome();
+                }}
+              >
+                <Text style={shared.pillText}>Not now</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
         <View style={styles.row}>
           <TextInput
             style={styles.input}
@@ -108,7 +133,7 @@ export default function Home() {
             onSubmitEditing={submit}
             returnKeyType="go"
             autoCorrect={false}
-            autoFocus
+            autoFocus={!welcome}
           />
           <Pressable accessibilityRole="button" style={styles.go} onPress={submit} disabled={!!loading} accessibilityLabel="Start trail">
             <Text style={styles.goText}>Go</Text>
@@ -190,6 +215,10 @@ export default function Home() {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginRight: 16 },
   nav: { flexDirection: 'row', gap: 8 },
+  welcome: { backgroundColor: '#fff', borderRadius: 16, margin: 16, marginBottom: 0, padding: 16, gap: 10 },
+  welcomeTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
+  welcomeText: { color: '#374151', fontSize: 15, lineHeight: 21 },
+  welcomeGo: { backgroundColor: '#4f46e5', borderRadius: 999, paddingVertical: 8, paddingHorizontal: 18 },
   tagline: { color: '#6b7280', marginHorizontal: 16, marginTop: 6 },
   row: { flexDirection: 'row', gap: 8, margin: 16 },
   input: {

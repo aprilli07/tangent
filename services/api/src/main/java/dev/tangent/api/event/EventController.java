@@ -33,7 +33,8 @@ import tools.jackson.databind.ObjectMapper;
 public class EventController {
 
 	public record InteractionEvent(@NotNull UUID eventId, UUID userId, UUID trailId, Long conceptId,
-			@NotNull @Pattern(regexp = "card_view|know_it|go_deeper|branch|save|skip|share|trail_complete") String type,
+			@NotNull @Pattern(regexp = "card_view|know_it|go_deeper|branch|save|skip|share|trail_complete"
+					+ "|onboarding_start|onboarding_complete|onboarding_skip") String type,
 			Integer dwellMs, @NotNull Instant occurredAt, Map<String, Object> props) {
 
 		/**

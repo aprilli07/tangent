@@ -105,6 +105,10 @@ export async function signOut(): Promise<void> {
   await supabase?.auth.signOut({ scope: 'local' });
 }
 
+export function signedInId(): string | null {
+  return state.account?.id ?? null;
+}
+
 // The header that tells the API who is asking; empty when signed out. Renews an expired token first.
 export async function authHeader(): Promise<Record<string, string>> {
   const token = (await supabase?.auth.getSession())?.data.session?.access_token;

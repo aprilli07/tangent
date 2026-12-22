@@ -8,10 +8,27 @@ import type { Concept } from './api';
 
 export type SavedCard = Pick<Concept, 'id' | 'title' | 'summary' | 'thumbnailUrl'> & { savedAt: string };
 
-type State = { deviceId: string | null; saved: SavedCard[]; known: number[] };
+// Answers from the welcome screens. `account` is who they were saved for; null until someone signs in.
+export type Onboarding = { interests: string[]; known: number[]; unknown: number[]; account: string | null };
+
+type State = {
+  deviceId: string | null;
+  saved: SavedCard[];
+  known: number[];
+  onboarding: Onboarding | null;
+  welcomeDismissed: boolean;
+  onboardedAccounts: string[]; // accounts the API says have done it, here or on another device
+};
 
 const KEY = 'tangent.v1';
-let state: State = { deviceId: null, saved: [], known: [] };
+let state: State = {
+  deviceId: null,
+  saved: [],
+  known: [],
+  onboarding: null,
+  welcomeDismissed: false,
+  onboardedAccounts: [],
+};
 const listeners = new Set<() => void>();
 
 function set(next: State) {
@@ -28,6 +45,9 @@ export const ready: Promise<void> = AsyncStorage.getItem(KEY)
       deviceId: stored.deviceId ?? randomUUID(),
       saved: stored.saved ?? [],
       known: stored.known ?? [],
+      onboarding: stored.onboarding ?? null,
+      welcomeDismissed: stored.welcomeDismissed ?? false,
+      onboardedAccounts: stored.onboardedAccounts ?? [],
     });
   })
   .catch(() => set({ ...state, deviceId: state.deviceId ?? randomUUID() }));
@@ -60,4 +80,35 @@ export function toggleSaved(c: Pick<Concept, 'id' | 'title' | 'summary' | 'thumb
 
 export function markKnown(id: number) {
   if (!state.known.includes(id)) set({ ...state, known: [...state.known, id] });
+}
+
+export function finishOnboarding(answers: Omit<Onboarding, 'account'>) {
+  const known = [...new Set([...state.known, ...answers.known])].filter((id) => !answers.unknown.includes(id));
+  set({ ...state, known, onboarding: { ...answers, account: null } });
+}
+
+export function dismissWelcome() {
+  set({ ...state, welcomeDismissed: true });
+}
+
+export function currentOnboarding(): Onboarding | null {
+  return state.onboarding;
+}
+
+// This account has done onboarding; `answers` are the ones just saved to it, if any.
+export function markOnboarded(account: string, answers?: Onboarding) {
+  set({
+    ...state,
+    // answers given again while the old ones were being sent still need sending
+    onboarding: answers && state.onboarding === answers ? { ...answers, account } : state.onboarding,
+    onboardedAccounts: [...new Set([...state.onboardedAccounts, account])],
+  });
+}
+
+// Whether to offer the welcome screens to this person (null: signed out).
+export function needsWelcome(s: State, account: string | null): boolean {
+  if (s.deviceId === null || s.welcomeDismissed) return false; // not loaded yet, or said no
+  if (account && s.onboardedAccounts.includes(account)) return false;
+  // Answers on this device count unless they belong to someone else's account.
+  return !s.onboarding || (account !== null && s.onboarding.account !== null && s.onboarding.account !== account);
 }
