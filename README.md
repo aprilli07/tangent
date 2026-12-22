@@ -107,12 +107,32 @@ the app. The API side is `GET /api/trails/<id>`.
 
 The start screen suggests topics as you type (`GET /api/concepts/search`: exact title or its
 singular first, then case-insensitive prefixes ranked by Wikipedia link clicks, then fuzzy matches
-for typos). Saved cards and cards marked "Know it" stay on the device (signed in or not), and every
-event carries an anonymous device id and the trail id. Until the Postgres sink (task 3.3), events
-live only in Redpanda, which `make topics` sets to keep them indefinitely.
+for typos). Saved cards stay on the device, signed in or not. Every event carries the trail id and an
+anonymous device id.
 
 ```bash
 make trail-stats   # trails completed per device; onboarding completion and time
+```
+
+### User events
+
+What people do in the app goes to the `user.events` topic, and three consumers in the API read it
+independently:
+
+| Consumer (group) | Keeps |
+|---|---|
+| `EventSink` (`tangent-event-sink`) | every event, in `interaction_events` |
+| `KnowledgeUpdater` (`tangent-knowledge`) | "Know it" from signed-in people, in `user_concept_knowledge` |
+| `TrendingCounter` (`tangent-trending`) | interest per concept and hour in Redis, for 7 days: `GET /api/trending?hours=24` |
+
+Replaying events is safe. The sink keeps one row per event id, the latest answer about a concept wins
+whatever order answers arrive in, and a person counts once per concept, action and hour in trends.
+Events that can't be read are parked on `user.events-dlt`. `make topics` keeps the topic for good, so
+knowledge and trends can be rebuilt from it.
+
+```bash
+make lag             # how far behind each consumer is; as a page: http://localhost:8088/groups
+make replay-events   # read everything again: stop the API, run this, start the API
 ```
 
 ### Facts from Wikidata

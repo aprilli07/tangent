@@ -55,6 +55,8 @@ tangent:
       enabled: true
     links:
       enabled: true
+    events:               # user.events -> interaction_events, knowledge and trending
+      enabled: true
   trails:
     in-memory: true       # snapshot of graph + features in RAM (~190 MB); Postgres serves while it loads
     beam-width: 6
