@@ -7,7 +7,7 @@ leaves matching them to concepts to the entity linker (task 2.5). Needs YOUTUBE_
 
 YouTube's rules shape what is stored (https://developers.google.com/youtube/terms/developer-policies):
 - Only metadata and links, never video files; cards play videos in YouTube's own player.
-- Nothing is kept longer than 30 days without a refresh: run `make youtube-refresh` monthly.
+- Nothing is kept longer than 30 days without a refresh: youtube_refresh.py does that daily.
 - No view or like counts, because they may not feed our own scores.
 
 The units spent today are kept in .state/youtube-units.json. A run stops at `--max-units`, below
@@ -322,6 +322,11 @@ class YouTubeConnector(Connector):
             for c in data.get("items", []):
                 self.uploads[c["id"]] = c["contentDetails"]["relatedPlaylists"]["uploads"]
 
+    async def details(self, ids: list[str]) -> list[dict]:
+        """Up to 50 videos. Deleted and private ones are left out."""
+        data = await self._get("videos", part="snippet,contentDetails,status", id=",".join(ids), maxResults=50)
+        return data.get("items", [])
+
     async def fetch_page(self, cursor: str | None, size: int) -> Page:
         """The cursor is "<channel>:<uploads done>:<YouTube's page token>"."""
         order = list(self.channels)
@@ -342,8 +347,7 @@ class YouTubeConnector(Connector):
         ids = [i["contentDetails"]["videoId"] for i in listing.get("items", [])]
         videos = []
         if ids:
-            data = await self._get("videos", part="snippet,contentDetails,status", id=",".join(ids), maxResults=50)
-            videos = data.get("items", [])
+            videos = await self.details(ids)
         done += len(ids)
         if (token := listing.get("nextPageToken")) and ids and done < self.depth(channel):
             return Page(videos, f"{channel}:{done}:{token}")

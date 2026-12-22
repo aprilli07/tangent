@@ -18,7 +18,8 @@ public class MediaRepository {
 
 	/**
 	 * Up to {@code perKind} items of each kind for each concept, linked with at least
-	 * {@code minConfidence}. Wikipedia articles are the concepts themselves, so they're left out.
+	 * {@code minConfidence}. Wikipedia articles are the concepts themselves, so they're left out,
+	 * and so are videos YouTube hasn't confirmed for 30 days: its terms don't allow showing them.
 	 */
 	public List<Attachment> candidates(Collection<Long> conceptIds, int perKind, double minConfidence) {
 		if (conceptIds.isEmpty()) {
@@ -32,6 +33,7 @@ public class MediaRepository {
 				                            ORDER BY cc.confidence DESC, ci.id) AS rank
 				  FROM content_concepts cc JOIN content_items ci ON ci.id = cc.content_id
 				  WHERE cc.concept_id = ANY (?) AND ci.source <> 'wikipedia' AND cc.confidence >= ?
+				    AND (ci.source <> 'youtube' OR ci.refreshed_at > now() - interval '30 days')
 				) best WHERE rank <= ?
 				ORDER BY concept_id, confidence DESC, id
 				""", (rs, i) -> new Attachment(rs.getLong("id"), rs.getLong("concept_id"), rs.getString("source"),

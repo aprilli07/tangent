@@ -1,8 +1,10 @@
 package dev.tangent.api.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,12 +13,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import dev.tangent.api.TestcontainersConfiguration;
 import dev.tangent.api.config.TangentProperties;
+import dev.tangent.api.event.EventSink;
+import dev.tangent.api.event.InteractionEvent;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
@@ -49,6 +55,12 @@ class SignInIT {
 
 	@Autowired
 	TangentProperties props;
+
+	@Autowired
+	StringRedisTemplate redis;
+
+	@Autowired
+	EventSink sink;
 
 	@Autowired
 	ObjectMapper json;
@@ -121,6 +133,67 @@ class SignInIT {
 		mvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(body.formatted(UUID.randomUUID(), account)))
 			.andExpect(status().isAccepted())
 			.andExpect(jsonPath("$.accepted").value(0));
+	}
+
+	private static JwtRequestPostProcessor since(String subject, Instant signedIn) {
+		return jwt().jwt(t -> t.subject(subject).issuedAt(signedIn));
+	}
+
+	private void read(UUID event, UUID device, JwtRequestPostProcessor who) throws Exception {
+		var request = post("/api/events").contentType(MediaType.APPLICATION_JSON).content("""
+				{"events":[{"eventId":"%s","type":"card_view","userId":"%s","occurredAt":"%s"}]}"""
+			.formatted(event, device, Instant.now()));
+		mvc.perform(who == null ? request : request.with(who)).andExpect(status().isAccepted());
+		await().atMost(Duration.ofSeconds(30)).until(() -> stored(event));
+	}
+
+	private boolean stored(UUID event) {
+		return jdbc.queryForObject("SELECT count(*) FROM interaction_events WHERE event_id = ?", Long.class, event) == 1;
+	}
+
+	@Test
+	void deletingAnAccountLeavesNothingAndNothingComesBack() throws Exception {
+		Instant before = Instant.now().minusSeconds(600);
+		var leaving = since("leaving", before);
+		var staying = since("staying", before);
+		UUID own = UUID.randomUUID();
+		UUID shared = UUID.randomUUID();
+		UUID signedOut = UUID.randomUUID();
+		UUID signedIn = UUID.randomUUID();
+		UUID someones = UUID.randomUUID();
+		read(signedOut, own, null);
+		read(signedIn, own, leaving);
+		read(UUID.randomUUID(), shared, leaving);
+		read(UUID.randomUUID(), shared, staying);
+		read(someones, shared, null);
+		UUID account = jdbc.queryForObject("SELECT id FROM users WHERE auth_subject = 'leaving'", UUID.class);
+		jdbc.update("INSERT INTO user_interests (user_id, interest) VALUES (?, 'music')", account);
+		jdbc.update("INSERT INTO feed_lists (id, user_id, items) VALUES (?, ?, '[]')", UUID.randomUUID(), account);
+		redis.opsForValue().set("feed:user:" + account, "x");
+		String kept = published(signedIn).toString();
+
+		mvc.perform(delete("/api/me")).andExpect(status().isUnauthorized());
+		mvc.perform(delete("/api/me").with(leaving)).andExpect(status().isNoContent());
+
+		var tables = jdbc.queryForList("""
+				SELECT table_name FROM information_schema.columns
+				WHERE table_schema = 'public' AND column_name = 'user_id'""", String.class);
+		assertThat(tables).contains("interaction_events", "feed_lists", "user_interests");
+		for (String table : tables) {
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id IN (?, ?)", Long.class, account, own))
+				.as(table)
+				.isZero();
+		}
+		assertThat(redis.hasKey("feed:user:" + account)).isFalse();
+		assertThat(stored(someones)).isTrue(); // someone else signed in there too
+
+		// Reading the log again doesn't restore it, nor does a token from before. New reading counts.
+		assertThat(sink.store(json.readValue(kept, InteractionEvent.class), before)).isFalse();
+		mvc.perform(get("/api/me").with(leaving)).andExpect(status().isUnauthorized());
+		mvc.perform(delete("/api/me").with(leaving)).andExpect(status().isNoContent()); // trying again is fine
+		read(UUID.randomUUID(), own, null);
+		mvc.perform(get("/api/me").with(since("leaving", Instant.now().plusSeconds(5)))).andExpect(status().isOk())
+			.andExpect(jsonPath("$.onboarded").value(false));
 	}
 
 	private JsonNode published(UUID eventId) {

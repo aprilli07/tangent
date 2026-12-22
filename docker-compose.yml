@@ -54,6 +54,20 @@ services:
     depends_on:
       redpanda: { condition: service_healthy }
 
+  youtube-refresh:
+    # Confirms stored videos daily, before they are 30 days old. The API stores the results.
+    build: ./services/ingest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://tangent:tangent@postgres:5432/tangent
+      KAFKA_BOOTSTRAP: redpanda:9092
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    volumes:
+      - ./services/ingest/.state:/app/.state   # today's quota, shared with `make youtube`
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
   api:
     profiles: ["app"]
     build: ./services/api

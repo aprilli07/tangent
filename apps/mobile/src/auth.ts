@@ -105,6 +105,13 @@ export async function signOut(): Promise<void> {
   await supabase?.auth.signOut({ scope: 'local' });
 }
 
+// Removes the sign-in at Supabase (infra/supabase/delete_account.sql). See deleteAccount in api.ts.
+export async function deleteSignIn(): Promise<boolean> {
+  if (!supabase) return false;
+  const { error } = await supabase.rpc('delete_account');
+  return !error;
+}
+
 export function signedInId(): string | null {
   return state.account?.id ?? null;
 }

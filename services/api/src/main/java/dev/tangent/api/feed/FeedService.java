@@ -69,8 +69,16 @@ public class FeedService {
 		return feed == null ? EMPTY : feed;
 	}
 
+	public void forget(UUID user) {
+		redis.delete(key(user));
+	}
+
+	private static String key(UUID user) {
+		return "feed:user:" + user;
+	}
+
 	public String personal(UUID user) {
-		String key = "feed:user:" + user;
+		String key = key(user);
 		var values = redis.opsForValue().multiGet(List.of(key, TrailPool.DAY));
 		var ranker = this.ranker.active();
 		var experiment = lists.running();

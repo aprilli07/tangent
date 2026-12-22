@@ -1,7 +1,7 @@
 .PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
 
-up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
-	docker compose up -d postgres redis redpanda redpanda-console
+up:            ## Start Postgres, Redis, Redpanda (+ console on :8088) and the daily YouTube refresh
+	docker compose up -d --build postgres redis redpanda redpanda-console youtube-refresh
 
 up-all:        ## Start infra plus API and ML containers
 	docker compose --profile app up -d --build
@@ -17,11 +17,11 @@ psql:
 
 topics:        ## Create Kafka topics used by the pipeline
 	docker compose exec redpanda rpk topic create raw.content.wikipedia raw.content.youtube raw.content.openalex raw.content.met raw.content.smithsonian content.linked user.events wiki.recentchange raw.content.wikipedia-dlt -p 3 || true
-	@# Keep user events for good, not the default 7 days: knowledge and trends can be rebuilt by replaying them.
-	docker compose exec redpanda rpk topic alter-config user.events --set retention.ms=-1
+	@# A month of user events, in daily files so old ones really go. Postgres keeps them all, except deleted people's.
+	docker compose exec redpanda rpk topic alter-config user.events --set retention.ms=2592000000 --set segment.ms=86400000
 
 trail-stats:   ## Trails completed per device, and onboarding completion and time, from user events
-	docker compose exec -T redpanda rpk topic consume user.events -o :end -f '%v\n' | python3 pipelines/offline/trail_stats.py
+	@docker compose exec -T postgres psql -U tangent -d tangent -At -c "SELECT json_build_object('userId', user_id, 'trailId', trail_id, 'type', type, 'props', props) FROM interaction_events ORDER BY occurred_at" | python3 pipelines/offline/trail_stats.py
 
 lag:           ## How far each consumer is behind (LAG should be 0); same in the console at :8088/groups
 	@docker compose exec -T redpanda rpk group describe -r 'tangent-.*' | awk '/^GROUP /{g=$$2} /^STATE /{s=$$2} /^TOTAL-LAG/{printf "%-30s %-8s %s behind\n", g, s, $$2}'
@@ -70,9 +70,8 @@ museums:       ## CC0 museum objects with images into content_items (needs `make
 youtube:       ## Video details from 188 channels into content_items (~25 min; needs `make api`, YOUTUBE_API_KEY in .env)
 	cd services/ingest && uv run python -u -m tangent_ingest youtube
 
-youtube-refresh: ## Fetch the videos again, then drop rows not refreshed for 30 days (YouTube's storage limit)
-	cd services/ingest && uv run python -u -m tangent_ingest youtube --restart
-	docker compose exec -T postgres psql -U tangent -d tangent -c "DELETE FROM content_items WHERE source = 'youtube' AND (raw->>'fetched_at')::timestamptz < now() - interval '30 days'"
+youtube-refresh: ## Check videos not confirmed for 20 days with YouTube now; `make up` does this daily (needs `make api`)
+	cd services/ingest && uv run python -u -m tangent_ingest.youtube_refresh
 
 video-coverage: ## How many of the top 2,000 concepts are named in a video's title
 	cd pipelines/offline && uv run python video_coverage.py

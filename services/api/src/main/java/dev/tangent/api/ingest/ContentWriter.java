@@ -35,12 +35,13 @@ public class ContentWriter {
 		// can pick up just the rows that need it.
 		return jdbc.queryForObject("""
 				INSERT INTO content_items (source, external_id, kind, title, summary, description, url, media_url,
-				                           license, attribution, raw)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+				                           license, attribution, raw, refreshed_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, coalesce((?::jsonb->>'fetched_at')::timestamptz, now()))
 				ON CONFLICT (source, external_id) DO UPDATE
 				SET kind = EXCLUDED.kind, title = EXCLUDED.title, summary = EXCLUDED.summary,
 				    description = EXCLUDED.description, url = EXCLUDED.url, media_url = EXCLUDED.media_url,
 				    license = EXCLUDED.license, attribution = EXCLUDED.attribution, raw = EXCLUDED.raw,
+				    refreshed_at = EXCLUDED.refreshed_at,
 				    updated_at = CASE
 				        WHEN (content_items.title, content_items.summary, content_items.description, content_items.url,
 				              content_items.media_url, content_items.license)
@@ -50,7 +51,7 @@ public class ContentWriter {
 				        THEN now() ELSE content_items.updated_at END
 				RETURNING id
 				""", Long.class, m.source(), m.externalId(), m.kind(), m.title(), m.summary(), m.description(), m.url(),
-				m.mediaUrl(), m.license(), m.attribution(), raw);
+				m.mediaUrl(), m.license(), m.attribution(), raw, raw);
 	}
 
 	private static boolean blank(String s) {

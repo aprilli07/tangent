@@ -1,6 +1,6 @@
 """Completed trails per device, for the 1.10 check (10 people, 3+ trails each), and onboarding (3.2).
 
-Reads user events as JSON lines on stdin; `make trail-stats` pipes them from Redpanda. A device is
+Reads user events as JSON lines on stdin; `make trail-stats` pipes them from Postgres. A device is
 one anonymous id (apps/mobile/src/store.ts), so a person on two devices counts twice.
 """
 

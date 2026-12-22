@@ -1,6 +1,7 @@
 package dev.tangent.api.event;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Map;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -28,16 +29,21 @@ public class EventSink {
 
 	@KafkaListener(id = "event-sink", topics = "${tangent.topics.user-events}", groupId = "tangent-event-sink")
 	public void onMessage(ConsumerRecord<String, String> record) {
-		store(json.readValue(record.value(), InteractionEvent.class).checked());
+		store(json.readValue(record.value(), InteractionEvent.class).checked(), Instant.ofEpochMilli(record.timestamp()));
 	}
 
-	/** @return whether the event was new */
-	boolean store(InteractionEvent e) {
+	/**
+	 * @param received when the API got it; if its sender was deleted since, it is not stored
+	 * @return whether it was stored: not if it was already there
+	 */
+	public boolean store(InteractionEvent e, Instant received) {
 		return jdbc.update("""
 				INSERT INTO interaction_events (event_id, user_id, trail_id, concept_id, type, dwell_ms, occurred_at, props)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+				SELECT ?::uuid, ?::uuid, ?::uuid, ?::bigint, ?, ?::int, ?::timestamptz, ?::jsonb
+				WHERE NOT EXISTS (SELECT 1 FROM deleted_ids WHERE id = ? AND deleted_at >= ?)
 				ON CONFLICT (event_id) DO NOTHING
 				""", e.eventId(), e.userId(), e.trailId(), e.conceptId(), e.type(), e.dwellMs(),
-				Timestamp.from(e.occurredAt()), json.writeValueAsString(e.props() == null ? Map.of() : e.props())) == 1;
+				Timestamp.from(e.occurredAt()), json.writeValueAsString(e.props() == null ? Map.of() : e.props()),
+				String.valueOf(e.userId()), Timestamp.from(received)) == 1;
 	}
 }

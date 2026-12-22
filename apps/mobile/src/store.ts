@@ -52,6 +52,11 @@ export const ready: Promise<void> = AsyncStorage.getItem(KEY)
   })
   .catch(() => set({ ...state, deviceId: state.deviceId ?? randomUUID() }));
 
+// A new device id too, so what comes next can't be tied to what was deleted.
+export async function forgetEverything(): Promise<void> {
+  set({ deviceId: randomUUID(), saved: [], known: [], onboarding: null, welcomeDismissed: false, onboardedAccounts: [] });
+}
+
 export function deviceId(): string | null {
   return state.deviceId;
 }
