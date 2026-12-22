@@ -11,7 +11,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class UserRepository {
 
-	public record User(UUID id, String displayName) {
+	/** @param onboarded whether they have picked interests and sorted topics, on any device */
+	public record User(UUID id, String displayName, boolean onboarded) {
 	}
 
 	private static final int MAX_NAME = 100;
@@ -27,8 +28,8 @@ public class UserRepository {
 		return jdbc.queryForObject("""
 				INSERT INTO users (auth_subject, display_name) VALUES (?, ?)
 				ON CONFLICT (auth_subject) DO UPDATE SET display_name = coalesce(excluded.display_name, users.display_name)
-				RETURNING id, display_name
-				""", (rs, n) -> new User(rs.getObject(1, UUID.class), rs.getString(2)), token.getSubject(), name(token));
+				RETURNING id, display_name, onboarded_at IS NOT NULL
+				""", (rs, n) -> new User(rs.getObject(1, UUID.class), rs.getString(2), rs.getBoolean(3)), token.getSubject(), name(token));
 	}
 
 	/** Only the id: a read, unless this is their first visit. */

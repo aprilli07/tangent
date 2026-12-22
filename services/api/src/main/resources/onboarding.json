@@ -1,0 +1,87 @@
+[
+  {"slug": "history", "name": "History", "emoji": "🏛️", "topics": [
+    ["World War II", "Ancient Egypt", "French Revolution", "Cold War", "Julius Caesar"],
+    ["Ottoman Empire", "Silk Road", "Magna Carta", "Meiji Restoration", "Byzantine Empire"],
+    ["Peace of Westphalia", "Taiping Rebellion", "Hittites", "Defenestrations of Prague", "Congress of Vienna"]
+  ]},
+  {"slug": "space", "name": "Space", "emoji": "🪐", "topics": [
+    ["Black hole", "Milky Way", "Mars", "Apollo 11", "Solar eclipse"],
+    ["Neutron star", "Dark matter", "Hubble Space Telescope", "Europa (moon)", "Supernova"],
+    ["Fermi paradox", "Oort cloud", "Magnetar", "Lagrange point", "Roche limit"]
+  ]},
+  {"slug": "animals", "name": "Animals & nature", "emoji": "🐙", "topics": [
+    ["Octopus", "Blue whale", "Photosynthesis", "Penguin", "Honey bee"],
+    ["Axolotl", "Tardigrade", "Coral reef", "Symbiosis", "Mycelium"],
+    ["Convergent evolution", "Siphonophore", "Mimicry", "Trophic level", "Naked mole-rat"]
+  ]},
+  {"slug": "science", "name": "Physics & chemistry", "emoji": "⚛️", "topics": [
+    ["Gravity", "Periodic table", "Atom", "Speed of light", "Albert Einstein"],
+    ["Quantum entanglement", "Entropy", "Superconductivity", "Higgs boson", "Doppler effect"],
+    ["Noether's theorem", "Casimir effect", "Bose–Einstein condensate", "Haber–Bosch process", "Chirality"]
+  ]},
+  {"slug": "math", "name": "Math & logic", "emoji": "➗", "topics": [
+    ["Pi", "Pythagorean theorem", "Prime number", "Probability", "Fibonacci sequence"],
+    ["Game theory", "Fractal", "Monty Hall problem", "Euler's identity", "Bayes' theorem"],
+    ["Riemann hypothesis", "Gödel's incompleteness theorems", "Topology", "Group theory", "Collatz conjecture"]
+  ]},
+  {"slug": "technology", "name": "Computers & tech", "emoji": "💻", "topics": [
+    ["Artificial intelligence", "Internet", "Bitcoin", "Linux", "Transistor"],
+    ["Turing test", "Machine learning", "Public-key cryptography", "Moore's law", "Ada Lovelace"],
+    ["Halting problem", "ENIAC", "Transformer (deep learning)", "Byzantine fault", "Von Neumann architecture"]
+  ]},
+  {"slug": "mind", "name": "Mind & psychology", "emoji": "🧠", "topics": [
+    ["Dream", "Sigmund Freud", "Memory", "Anxiety", "Placebo"],
+    ["Cognitive dissonance", "Dunning–Kruger effect", "Maslow's hierarchy of needs", "Stanford prison experiment", "Synesthesia"],
+    ["Capgras delusion", "Phineas Gage", "Theory of mind", "Aphantasia", "Default mode network"]
+  ]},
+  {"slug": "health", "name": "Body & medicine", "emoji": "🩺", "topics": [
+    ["Heart", "DNA", "Vaccine", "Diabetes", "Sleep"],
+    ["Penicillin", "Gut microbiota", "Immune system", "CRISPR", "Circadian rhythm"],
+    ["Prion", "Henrietta Lacks", "Anosmia", "Apoptosis", "Vagus nerve"]
+  ]},
+  {"slug": "philosophy", "name": "Philosophy & religion", "emoji": "🤔", "topics": [
+    ["Socrates", "Buddhism", "Free will", "Karma", "Friedrich Nietzsche"],
+    ["Stoicism", "Existentialism", "Utilitarianism", "Trolley problem", "Allegory of the cave"],
+    ["Ship of Theseus", "Categorical imperative", "Zoroastrianism", "Gnosticism", "Qualia"]
+  ]},
+  {"slug": "art", "name": "Art & design", "emoji": "🎨", "topics": [
+    ["Mona Lisa", "Vincent van Gogh", "Pablo Picasso", "Origami", "Photography"],
+    ["Impressionism", "Surrealism", "Bauhaus", "Frida Kahlo", "Art Deco"],
+    ["Chiaroscuro", "Kintsugi", "De Stijl", "Hieronymus Bosch", "Ukiyo-e"]
+  ]},
+  {"slug": "music", "name": "Music", "emoji": "🎵", "topics": [
+    ["The Beatles", "Jazz", "Hip-hop", "Ludwig van Beethoven", "Piano"],
+    ["Synthesizer", "Miles Davis", "Reggae", "Johann Sebastian Bach", "Blues"],
+    ["Theremin", "Gamelan", "Musique concrète", "Twelve-tone technique", "Krautrock"]
+  ]},
+  {"slug": "film", "name": "Film & TV", "emoji": "🎬", "topics": [
+    ["Star Wars", "Alfred Hitchcock", "Studio Ghibli", "Charlie Chaplin", "Breaking Bad"],
+    ["Film noir", "Stanley Kubrick", "Citizen Kane", "Akira Kurosawa", "French New Wave"],
+    ["German expressionist cinema", "Kuleshov effect", "Andrei Tarkovsky", "Dogme 95", "Giallo"]
+  ]},
+  {"slug": "books", "name": "Books & language", "emoji": "📚", "topics": [
+    ["William Shakespeare", "Harry Potter", "Nineteen Eighty-Four", "Alphabet", "Sherlock Holmes"],
+    ["Magical realism", "Franz Kafka", "Rosetta Stone", "Esperanto", "One Hundred Years of Solitude"],
+    ["Voynich manuscript", "Epic of Gilgamesh", "Linear B", "Oulipo", "Linguistic relativity"]
+  ]},
+  {"slug": "food", "name": "Food & drink", "emoji": "🍜", "topics": [
+    ["Coffee", "Chocolate", "Sushi", "Pizza", "Wine"],
+    ["Umami", "Fermentation", "Sourdough", "Kimchi", "Saffron"],
+    ["Maillard reaction", "Nixtamalization", "Garum", "Tempeh", "Surströmming"]
+  ]},
+  {"slug": "places", "name": "Places & travel", "emoji": "🗺️", "topics": [
+    ["Mount Everest", "Great Wall of China", "Antarctica", "Venice", "Amazon rainforest"],
+    ["Machu Picchu", "Petra", "Mariana Trench", "Svalbard", "Angkor Wat"],
+    ["Socotra", "Darvaza gas crater", "Tristan da Cunha", "Göbekli Tepe", "Baarle-Nassau"]
+  ]},
+  {"slug": "sports", "name": "Sports & games", "emoji": "⚽", "topics": [
+    ["Association football", "Olympic Games", "Chess", "Basketball", "Tennis"],
+    ["Formula One", "Sumo", "Tour de France", "Go (game)", "Parkour"],
+    ["Buzkashi", "Sepak takraw", "Magnus effect", "Kabaddi", "Total Football"]
+  ]},
+  {"slug": "politics", "name": "Money & politics", "emoji": "🗳️", "topics": [
+    ["Inflation", "Democracy", "Capitalism", "United Nations", "Stock market"],
+    ["Keynesian economics", "Great Depression", "Gerrymandering", "Tragedy of the commons", "Universal basic income"],
+    ["Dutch disease", "Bretton Woods system", "Tulip mania", "Overton window", "Nash equilibrium"]
+  ]}
+]

@@ -112,7 +112,7 @@ event carries an anonymous device id and the trail id. Until the Postgres sink (
 live only in Redpanda, which `make topics` sets to keep them indefinitely.
 
 ```bash
-make trail-stats   # trails started and completed per device
+make trail-stats   # trails completed per device; onboarding completion and time
 ```
 
 ### Facts from Wikidata
@@ -143,6 +143,17 @@ load them.
 So facts give obscure concepts somewhere to go, but don't make their trails more coherent: those
 still wander far more often than trails from well-read concepts. Three of the 50 evaluation trails
 changed.
+
+### Onboarding
+
+New visitors are offered `/welcome`: pick interests, then sort 15 topics into "Know it" and "New to
+me" by swiping, tapping or arrow keys. The topics are hand-picked in
+`services/api/src/main/resources/onboarding.json`: 17 interests with 15 topics each, from famous to
+obscure, dealt evenly. They are Wikipedia titles; one that isn't a usable concept is passed over.
+
+It works signed out. The answers wait on the device and go to the account at sign-in
+(`PUT /api/me/onboarding`): interests to `user_interests`, and topics to `user_concept_knowledge` as
+`p_known` 0.9 or 0.1. Trails don't use them until the knowledge model (task 3.4).
 
 ### Sign-in
 

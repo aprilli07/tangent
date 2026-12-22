@@ -76,6 +76,14 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 				""", Concept.ROW_MAPPER, title).stream().findFirst();
 	}
 
+	/** The usable concepts among these exact titles, in no particular order. */
+	public List<Concept> findByTitles(List<String> titles) {
+		return jdbc.query("""
+				SELECT id, qid, title, summary, thumbnail_url, pageviews_30d
+				FROM concepts WHERE title = ANY(?) AND excluded_reason IS NULL
+				""", Concept.ROW_MAPPER, (Object) titles.toArray(String[]::new));
+	}
+
 	public List<Concept> findAllById(List<Long> ids) {
 		if (ids.isEmpty()) {
 			return List.of();

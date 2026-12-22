@@ -20,7 +20,7 @@ topics:        ## Create Kafka topics used by the pipeline
 	@# User events are the only copy until the Postgres sink (task 3.3): keep them, not the default 7 days.
 	docker compose exec redpanda rpk topic alter-config user.events --set retention.ms=-1
 
-trail-stats:   ## Trails started and completed per device, from user events
+trail-stats:   ## Trails completed per device, and onboarding completion and time, from user events
 	docker compose exec -T redpanda rpk topic consume user.events -o :end -f '%v\n' | python3 pipelines/offline/trail_stats.py
 
 openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
