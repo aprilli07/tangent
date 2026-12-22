@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError, Concept, generateTrail, searchTopics } from '../api';
+import { useAuth } from '../auth';
 import { MAX_CONTENT_WIDTH, shared } from '../layout';
 import { useStore } from '../store';
 
@@ -46,6 +47,7 @@ function useSuggestions(query: string): Concept[] {
 export default function Home() {
   const width = Math.min(useWindowDimensions().width, MAX_CONTENT_WIDTH);
   const { saved } = useStore();
+  const { status, account } = useAuth();
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -76,11 +78,22 @@ export default function Home() {
       <ScrollView style={{ width }} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <Text style={shared.logo}>Tangent</Text>
-          <Link href="/saves" asChild>
-            <Pressable accessibilityRole="link" style={shared.pill}>
-              <Text style={shared.pillText}>Saved{saved.length ? ` (${saved.length})` : ''}</Text>
-            </Pressable>
-          </Link>
+          <View style={styles.nav}>
+            <Link href="/saves" asChild>
+              <Pressable accessibilityRole="link" style={shared.pill}>
+                <Text style={shared.pillText}>Saved{saved.length ? ` (${saved.length})` : ''}</Text>
+              </Pressable>
+            </Link>
+            {(status === 'in' || status === 'out') && (
+              <Link href="/account" asChild>
+                <Pressable accessibilityRole="link" style={shared.pill}>
+                  <Text style={shared.pillText} numberOfLines={1}>
+                    {account ? account.name.split(/[ @]/)[0].slice(0, 14) : 'Sign in'}
+                  </Text>
+                </Pressable>
+              </Link>
+            )}
+          </View>
         </View>
         <Text style={styles.tagline}>Pick a topic. Follow where curious people went next.</Text>
         <View style={styles.row}>
@@ -176,6 +189,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginRight: 16 },
+  nav: { flexDirection: 'row', gap: 8 },
   tagline: { color: '#6b7280', marginHorizontal: 16, marginTop: 6 },
   row: { flexDirection: 'row', gap: 8, margin: 16 },
   input: {

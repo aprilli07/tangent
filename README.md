@@ -96,17 +96,18 @@ make backfill      # all concepts, 20 per request, ~50 min for 200K; Ctrl-C and 
 make backfill-descriptions   # short descriptions for concepts fetched before they were stored, then `make hygiene`
 ```
 
-On a phone, `localhost` means the phone: start Expo with
-`EXPO_PUBLIC_API_URL=http://<your-laptop-LAN-IP>:8080 npx expo start`.
+On a phone, `localhost` means the phone, so start Expo with `make phone` (macOS) and scan its QR code
+in Expo Go, on the same Wi-Fi. It uses the laptop's network name (`<name>.local`) rather than its IP
+address, because Supabase won't send a sign-in back to an IP address.
 
 Screens live in `apps/mobile/src/app/` (Expo Router): `/` starts a trail and `/trail/<id>` shows
 one. Every generated trail is saved, so its URL reopens it: `http://localhost:8081/trail/<id>` on
-the web, `exp://<LAN-IP>:8081/--/trail/<id>` in Expo Go, and `tangent://trail/<id>` in a build of
+the web, `exp://<name>.local:8081/--/trail/<id>` in Expo Go, and `tangent://trail/<id>` in a build of
 the app. The API side is `GET /api/trails/<id>`.
 
 The start screen suggests topics as you type (`GET /api/concepts/search`: exact title or its
 singular first, then case-insensitive prefixes ranked by Wikipedia link clicks, then fuzzy matches
-for typos). Saved cards and cards marked "Know it" stay on the device (no accounts yet), and every
+for typos). Saved cards and cards marked "Know it" stay on the device (signed in or not), and every
 event carries an anonymous device id and the trail id. Until the Postgres sink (task 3.3), events
 live only in Redpanda, which `make topics` sets to keep them indefinitely.
 
@@ -142,6 +143,21 @@ load them.
 So facts give obscure concepts somewhere to go, but don't make their trails more coherent: those
 still wander far more often than trails from well-read concepts. Three of the 50 evaluation trails
 changed.
+
+### Sign-in
+
+Optional: everything works signed out. Supabase signs people in with Google, and the API checks the
+token it issues (`SecurityConfig`). An account gets a row in `users` (Google name, no email) and its
+events are filed under it, with the device id kept in `props.deviceId`. To set it up:
+
+1. Create a Supabase project (free) and put its URL and publishable key in `.env`.
+2. In Google Cloud, create an OAuth client of type *Web application* whose redirect URI is the
+   callback URL on Supabase's Google provider page. Paste its ID and secret into that page.
+3. In Supabase, under Authentication → URL Configuration, allow `http://localhost:8081/**`; for a
+   phone, also `exp://**` (Expo Go through `make phone`, development only) and `tangent://**` (a build of the app).
+4. Restart the API and the app.
+
+New API paths need a sign-in unless `SecurityConfig` lists them as open.
 
 ### Papers
 

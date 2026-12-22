@@ -130,7 +130,7 @@ Timeline assumes part-time work around co-op. Each phase ends with something usa
 
 | # | Task | Details | Done when |
 |---|---|---|---|
-| 3.1 | Auth | Supabase Auth (Google/Apple sign-in), JWT verified in Spring Security; `users` rows | Sign-in works in the app |
+| 3.1 ✅ | Auth | Supabase Auth (Google/Apple sign-in), JWT verified in Spring Security; `users` rows | Sign-in works in the app **Done:** Google sign-in on the web and in Expo Go on an iPhone, tried with a real account: user row created, events filed under it. Optional; reading works signed out. No Apple sign-in (needs a paid developer account) |
 | 3.2 | Onboarding | Pick interests + swipe know/don't on ~15 concepts → initial knowledge | < 2 min flow, completion tracked |
 | 3.3 | Event pipeline | Kafka consumers: durable sink to `interaction_events` (idempotent on `event_id`), knowledge updater, trending counters | Replaying events is safe; lag dashboard |
 | 3.4 | Knowledge model | `p_known` updates from know_it/complete/skip; propagation to graph neighbors; frontier query | Unit tests + offline replay looks sensible |
