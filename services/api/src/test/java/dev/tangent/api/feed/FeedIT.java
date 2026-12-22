@@ -1,0 +1,157 @@
+package dev.tangent.api.feed;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import dev.tangent.api.TestcontainersConfiguration;
+import dev.tangent.api.knowledge.Evidence;
+import dev.tangent.api.knowledge.KnowledgeRepository;
+import dev.tangent.api.onboarding.OnboardingRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.ObjectMapper;
+
+/** Same properties as BridgeIT, to share its context. */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest(properties = { "tangent.ml-base-url=http://localhost:1", "tangent.trails.in-memory=false" })
+class FeedIT {
+
+	@Autowired
+	WebApplicationContext context;
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Autowired
+	StringRedisTemplate redis;
+
+	@Autowired
+	ObjectMapper json;
+
+	@Autowired
+	TrailPool pool;
+
+	@Autowired
+	KnowledgeRepository knowledge;
+
+	@Autowired
+	OnboardingRepository onboarding;
+
+	private MockMvc mvc;
+
+	@BeforeEach
+	void setUp() {
+		mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+		redis.delete(List.of(TrailPool.POOL, TrailPool.POPULAR, TrailPool.DAY));
+	}
+
+	private Feed feed(JwtRequestPostProcessor who) throws Exception {
+		var request = get("/api/feed");
+		var body = mvc.perform(who == null ? request : request.with(who)).andReturn().getResponse().getContentAsString();
+		return json.readValue(body, Feed.class);
+	}
+
+	/** Similarity to a concept made with 1 is {@code x}. */
+	private long concept(String title, double x) {
+		var v = new StringBuilder("[" + x + "," + Math.sqrt(1 - x * x));
+		v.repeat(",0", 382).append(']');
+		return jdbc.queryForObject("""
+				INSERT INTO concepts (title, summary, embedding) VALUES (?, 'x', ?::halfvec)
+				ON CONFLICT (title) DO UPDATE SET embedding = excluded.embedding RETURNING id""", Long.class, title, v.toString());
+	}
+
+	/** Five more steps, so a trail can start here. */
+	private List<Long> trailFrom(long seed, String name) {
+		var path = new ArrayList<>(List.of(seed));
+		for (int i = 1; i < TrailPool.LENGTH; i++) {
+			path.add(concept(name + " " + i, 0.1));
+			edge(path.get(i - 1), path.get(i), 1);
+		}
+		return path;
+	}
+
+	private void edge(long src, long dst, double weight) {
+		jdbc.update("""
+				INSERT INTO concept_edges (src_id, dst_id, source, weight) VALUES (?, ?, 'clickstream', ?)
+				ON CONFLICT DO NOTHING""", src, dst, weight);
+	}
+
+	@Test
+	void popularTrailsAreMadeInAdvanceAndPersonalOnesFollowWhatTheyKnow() throws Exception {
+		assertThat(feed(null)).isEqualTo(new Feed(false, List.of())); // before the first night
+
+		var octopus = trailFrom(concept("Octopus", 0.2), "Feed Octopus"); // both are onboarding topics
+		var jazz = trailFrom(concept("Jazz", 0.2), "Feed Jazz");
+		concept("Chess", 0.2); // leads nowhere
+		assertThat(pool.isCurrent()).isFalse();
+		int made = pool.rebuild();
+		assertThat(pool.isCurrent()).isTrue();
+
+		var popular = feed(null);
+		assertThat(popular.personal()).isFalse();
+		assertThat(popular.trails()).extracting(FeedCard::title).contains("Octopus", "Jazz").doesNotContain("Chess");
+		var card = popular.trails().stream().filter(c -> c.title().equals("Jazz")).findFirst().orElseThrow();
+		assertThat(card.stops()).containsExactly("Feed Jazz 1", "Feed Jazz 2", "Feed Jazz 3", "Feed Jazz 4", "Feed Jazz 5");
+		assertThat(jdbc.queryForList("SELECT concept_id FROM trail_steps WHERE trail_id = ? ORDER BY position", Long.class,
+				card.trailId())).isEqualTo(jazz);
+
+		// Another night adds no copies.
+		long saved = jdbc.queryForObject("SELECT count(*) FROM trails", Long.class);
+		assertThat(pool.rebuild()).isEqualTo(made);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM trails", Long.class)).isEqualTo(saved);
+
+		// Someone new gets today's selection, but not as theirs.
+		var reader = jwt().jwt(t -> t.subject("feed-1"));
+		assertThat(feed(reader).personal()).isFalse();
+		assertThat(feed(reader).trails()).extracting(FeedCard::title).contains("Octopus", "Jazz");
+		UUID user = jdbc.queryForObject("SELECT id FROM users WHERE auth_subject = 'feed-1'", UUID.class);
+
+		// What they know leads on to its neighbour, without waiting for the night.
+		long known = concept("Feed Known", 1);
+		long next = concept("Feed Next", 0.7);
+		edge(known, next, 1);
+		trailFrom(next, "Feed Next");
+		knowledge.record(user, List.of(known), Evidence.SAYS_KNOWN, Instant.now());
+		var personal = feed(reader);
+		assertThat(personal.personal()).isTrue();
+		assertThat(personal.trails().getFirst().title()).isEqualTo("Feed Next");
+		assertThat(personal.trails().getFirst().reason()).isEqualTo("Because you know Feed Known");
+
+		// A trail whose topic they have read is not offered again.
+		knowledge.record(user, List.of(octopus.getFirst()), Evidence.VIEWED, Instant.now());
+		assertThat(feed(reader).trails()).extracting(FeedCard::title).doesNotContain("Octopus").contains("Jazz");
+
+		// Nothing changed: the stored copy is served.
+		String key = "feed:user:" + user;
+		String stored = redis.opsForValue().get(key);
+		redis.opsForValue().set(key, stored.replace("Feed Next", "From Redis"));
+		assertThat(feed(reader).trails().getFirst().title()).isEqualTo("From Redis");
+
+		// Interests come before the rest of the selection.
+		var other = jwt().jwt(t -> t.subject("feed-2"));
+		feed(other);
+		UUID fan = jdbc.queryForObject("SELECT id FROM users WHERE auth_subject = 'feed-2'", UUID.class);
+		String slug = pool.entries().stream().filter(e -> e.card().title().equals("Jazz")).findFirst().orElseThrow().interest();
+		onboarding.save(fan, List.of(slug), List.of(), List.of());
+		var chosen = feed(other);
+		assertThat(chosen.personal()).isTrue();
+		assertThat(pool.entries().stream().filter(e -> e.card().equals(chosen.trails().getFirst())).findFirst().orElseThrow()
+			.interest()).isEqualTo(slug);
+	}
+}

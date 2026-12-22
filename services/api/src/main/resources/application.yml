@@ -62,6 +62,7 @@ tangent:
     beam-width: 6
     max-neighbors: 30
     novelty-weight: 2     # cost of a step the signed-in person already knows; see KnowledgeModel
+    nightly-pool: true    # make the start screen's trails every night; see TrailPool
     media:                # items attached to steps; see TangentProperties.Media
       min-kinds: 2
       max-score-loss: 1.0

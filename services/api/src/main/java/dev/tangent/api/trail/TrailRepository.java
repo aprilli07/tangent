@@ -1,5 +1,6 @@
 package dev.tangent.api.trail;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,23 @@ public class TrailRepository {
 				INSERT INTO trail_steps (trail_id, position, concept_id)
 				SELECT ?, ord - 1, concept_id FROM unnest(?::bigint[]) WITH ORDINALITY AS s(concept_id, ord)
 				""", id, seed, score, id, path.toArray(Long[]::new));
+		return id;
+	}
+
+	/**
+	 * For trails made in advance: the same steps always get the same id, so making them again every
+	 * night adds nothing.
+	 */
+	@Transactional
+	public UUID saveOnce(String seed, double score, List<Long> path) {
+		UUID id = UUID.nameUUIDFromBytes(path.toString().getBytes(StandardCharsets.UTF_8));
+		jdbc.execute("SET LOCAL synchronous_commit = off");
+		jdbc.update("""
+				WITH t AS (INSERT INTO trails (id, kind, seed, score) VALUES (?, 'generated', ?, ?)
+				           ON CONFLICT (id) DO NOTHING RETURNING id)
+				INSERT INTO trail_steps (trail_id, position, concept_id)
+				SELECT t.id, ord - 1, concept_id FROM t, unnest(?::bigint[]) WITH ORDINALITY AS s(concept_id, ord)
+				""", id, seed, score, path.toArray(Long[]::new));
 		return id;
 	}
 

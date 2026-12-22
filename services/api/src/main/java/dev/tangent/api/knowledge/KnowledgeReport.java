@@ -11,6 +11,8 @@ import dev.tangent.api.concept.Concept;
 import dev.tangent.api.concept.ConceptRepository;
 import dev.tangent.api.concept.GraphSnapshotLoader;
 import dev.tangent.api.config.TangentProperties;
+import dev.tangent.api.feed.Feed;
+import dev.tangent.api.feed.FeedService;
 import dev.tangent.api.trail.TrailFinder;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -18,9 +20,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * Prints what the model makes of each account, to judge by eye: {@code make knowledge}. Only reads.
+ * Prints what the model makes of each account, to judge by eye: {@code make knowledge}. Changes nothing
+ * they know; their feed is made if it is out of date, as when they open the app.
  * For each known concept it also shows the trail from there with and without the novelty cost.
  */
 @Component
@@ -30,16 +34,21 @@ class KnowledgeReport implements ApplicationRunner {
 	private final JdbcTemplate jdbc;
 	private final KnowledgeRepository knowledge;
 	private final KnowledgeService service;
+	private final FeedService feed;
+	private final ObjectMapper json;
 	private final ConceptRepository concepts;
 	private final GraphSnapshotLoader snapshots;
 	private final TangentProperties.Trails settings;
 	private final ConfigurableApplicationContext app;
 
-	KnowledgeReport(JdbcTemplate jdbc, KnowledgeRepository knowledge, KnowledgeService service, ConceptRepository concepts,
+	KnowledgeReport(JdbcTemplate jdbc, KnowledgeRepository knowledge, KnowledgeService service, FeedService feed, ObjectMapper json,
+			ConceptRepository concepts,
 			GraphSnapshotLoader snapshots, TangentProperties props, ConfigurableApplicationContext app) {
 		this.jdbc = jdbc;
 		this.knowledge = knowledge;
 		this.service = service;
+		this.feed = feed;
+		this.json = json;
 		this.concepts = concepts;
 		this.snapshots = snapshots;
 		this.settings = props.trails();
@@ -61,6 +70,17 @@ class KnowledgeReport implements ApplicationRunner {
 			System.out.println("-- frontier");
 			service.frontier(user, 12)
 				.forEach(s -> System.out.printf("  %.2f  %s  (you know %s)%n", s.pKnown(), s.concept().title(), s.because()));
+
+			long asked = System.nanoTime();
+			var trails = json.readValue(feed.personal(user), Feed.class).trails();
+			double first = (System.nanoTime() - asked) / 1e6;
+			double[] again = java.util.stream.IntStream.range(0, 200).mapToDouble(i -> {
+				long t = System.nanoTime();
+				feed.personal(user);
+				return (System.nanoTime() - t) / 1e6;
+			}).sorted().toArray();
+			System.out.printf("-- start screen (first %.0f ms, then %.1f ms, p95 %.1f ms)%n", first, again[100], again[190]);
+			trails.forEach(c -> System.out.printf("  [%s]  %s > %s%n", c.reason(), c.title(), String.join(" > ", c.stops())));
 
 			long start = System.nanoTime();
 			var familiar = service.familiarity(user);

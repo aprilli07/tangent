@@ -31,7 +31,7 @@ public class SecurityConfig {
 		return http
 			.authorizeHttpRequests(paths -> paths
 				.requestMatchers("/api/concepts/**", "/api/trails/**", "/api/bridges/**", "/api/events/**",
-						"/api/onboarding/**", "/api/trending/**", "/actuator/**", "/error")
+						"/api/onboarding/**", "/api/trending/**", "/api/feed", "/actuator/**", "/error")
 				.permitAll()
 				.anyRequest()
 				.authenticated())

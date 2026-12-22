@@ -27,9 +27,10 @@ public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics top
 	 *        serves them while it loads, and always when this is false
 	 * @param noveltyWeight cost of a step the signed-in person surely knows, in nats of click
 	 *        probability; scaled down for ones they may know. 0 gives everyone the same trails
+	 * @param nightlyPool make the start screen's trails every night (default true)
 	 */
 	public record Trails(int beamWidth, int maxNeighbors, TrailScoring scoring, Boolean inMemory, double noveltyWeight,
-			Media media) {
+			Boolean nightlyPool, Media media) {
 
 		public Trails {
 			if (scoring == null) {
@@ -37,6 +38,9 @@ public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics top
 			}
 			if (inMemory == null) {
 				inMemory = true;
+			}
+			if (nightlyPool == null) {
+				nightlyPool = true;
 			}
 			if (media == null) {
 				media = Media.DEFAULT;
