@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     openrouter_api_key: str = ""
     llm_model: str = "google/gemini-2.5-flash-lite"
+    llm_daily_budget_usd: float = 0.10  # about 130 bridges, or 25 new trails; see budget.py
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     database_url: str = "postgresql://tangent:tangent@localhost:5432/tangent"
     # Concurrent OpenRouter calls; a trail prefetches up to 6 bridges at once.

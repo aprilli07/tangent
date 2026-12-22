@@ -154,13 +154,16 @@ Timeline assumes part-time work around co-op. Each phase ends with something usa
 
 ### Phase 5: Hardening and launch (2 weeks)
 
+Started before phase 4 (2026-12-22). This is a personal project that probably won't have many users, so the aim is a
+safe, cheap deployment, not a launch. The order: 5.5 safety, people's data, one-command server setup, then 5.2 and 5.3.
+
 | # | Task | Done when |
 |---|---|---|
-| 5.1 | AWS account (only now), budget alerts at $5/$20/$50 | Alerts confirmed |
-| 5.2 | Terraform: VPC (public subnet), EC2 t4g.medium, EBS, S3, IAM, security groups; no ALB/NAT/RDS/EKS/MSK | `terraform apply` from scratch works |
+| 5.1 🟡 | AWS account on the **Free plan** (created 2026-12-22; ends after 6 months or when the credits are used), MFA, zero-spend alert. Never upgrade it to a paid plan | Alerts confirmed |
+| 5.2 | Terraform: VPC (public subnet), EC2 c7i-flex.large (t4g.medium is not on the Free plan; about $68/month in credits, so stopped when not in use), EBS, S3, IAM, security groups; no ALB/NAT/RDS/EKS/MSK | `terraform apply` from scratch works |
 | 5.3 | Deploy: GHCR images + Docker Compose on EC2, Caddy for TLS, GitHub Actions deploy job | Push to main → deployed |
 | 5.4 | Observability: OpenTelemetry → Grafana Cloud, Sentry for app + API | Traces across API → ML → Postgres |
-| 5.5 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README |
+| 5.5 🟡 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README **Done before going online:** request limits, daily LLM budget, private ports and status pages. Left: account deletion, privacy page, database password and HTTPS with the server setup |
 | 5.6 | Launch: Waterloo Discords/clubs, r/wikipedia-style communities | 100+ users |
 | 5.7 | Write-up: README with architecture diagram, metrics, demo video, ADRs | Ready to link on the resume |
 

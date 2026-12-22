@@ -16,6 +16,11 @@ export class ApiError extends Error {
   }
 }
 
+function failed(res: Response): ApiError {
+  if (res.status === 429) return new ApiError('That was a lot at once. Wait a minute and try again.', true);
+  return new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+}
+
 async function call(path: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(`${API_URL}${path}`, init);
@@ -101,7 +106,7 @@ export async function generateTrail(seedTitle: string, length = 6): Promise<Trai
   if (res.status === 422) {
     throw new ApiError(`"${seedTitle}" doesn't lead anywhere yet. Try a broader topic.`, false);
   }
-  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+  if (!res.ok) throw failed(res);
   return res.json();
 }
 
@@ -133,7 +138,7 @@ export async function searchTopics(q: string, signal?: AbortSignal): Promise<Con
 export async function getTrail(id: string): Promise<Trail> {
   const res = await call(`/api/trails/${encodeURIComponent(id)}`);
   if (res.status === 404 || res.status === 400) throw new ApiError('This trail does not exist.', false);
-  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+  if (!res.ok) throw failed(res);
   return res.json();
 }
 
@@ -151,14 +156,14 @@ export type Interest = { slug: string; name: string; emoji: string };
 
 export async function getInterests(): Promise<Interest[]> {
   const res = await call('/api/onboarding/interests');
-  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+  if (!res.ok) throw failed(res);
   return res.json();
 }
 
 // About 15 topics from these interests, to sort into "know it" and "new to me".
 export async function getOnboardingCards(interests: string[]): Promise<Concept[]> {
   const res = await call(`/api/onboarding/cards?interests=${interests.map(encodeURIComponent).join(',')}`);
-  if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
+  if (!res.ok) throw failed(res);
   return res.json();
 }
 

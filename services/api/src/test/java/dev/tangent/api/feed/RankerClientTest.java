@@ -32,7 +32,7 @@ class RankerClientTest {
 		var rows = List.of(Map.of("novelty", 0.9), Map.<String, Double>of());
 		try {
 			var client = new RankerClient(null,
-					new TangentProperties("http://localhost:" + server.getAddress().getPort(), null, null, null));
+					new TangentProperties("http://localhost:" + server.getAddress().getPort(), null, null, null, null));
 			assertThat(client.scores(7, rows)).contains(List.of(0.5, -1.0));
 			assertThat(asked.get()).isEqualTo("{\"model\":7,\"rows\":[{\"novelty\":0.9},{}]}");
 			answer.set("{\"scores\":[0.5]}");
@@ -41,6 +41,6 @@ class RankerClientTest {
 		finally {
 			server.stop(0);
 		}
-		assertThat(new RankerClient(null, new TangentProperties("http://localhost:1", null, null, null)).scores(7, rows)).isEmpty();
+		assertThat(new RankerClient(null, new TangentProperties("http://localhost:1", null, null, null, null)).scores(7, rows)).isEmpty();
 	}
 }

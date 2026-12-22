@@ -7,7 +7,11 @@ import dev.tangent.api.trail.TrailScoring;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "tangent")
-public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics topics, Trails trails) {
+public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics topics, Trails trails, Limits limits) {
+
+	/** What one address may ask for; see RateLimitFilter. Off for `make api`, or load tests would hit it. */
+	public record Limits(boolean enabled, int requestsPerMinute, int trailsPerMinute) {
+	}
 
 	/**
 	 * @param mediaContent comma-separated topics of non-Wikipedia sources (papers, museum objects,

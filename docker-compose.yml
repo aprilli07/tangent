@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: tangent
       POSTGRES_USER: tangent
       POSTGRES_PASSWORD: tangent
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]   # this computer only, here and below
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
@@ -20,7 +20,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -36,7 +38,9 @@ services:
       - --memory 1G
       - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
-    ports: ["19092:19092"]
+    ports: ["127.0.0.1:19092:19092"]
+    volumes:
+      - redpandadata:/var/lib/redpanda/data   # user.events is kept for good
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
       interval: 10s
@@ -46,7 +50,7 @@ services:
     image: docker.redpanda.com/redpandadata/console:latest
     environment:
       KAFKA_BROKERS: redpanda:9092
-    ports: ["8088:8080"]
+    ports: ["127.0.0.1:8088:8080"]
     depends_on:
       redpanda: { condition: service_healthy }
 
@@ -61,7 +65,7 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       TANGENT_ML_BASE_URL: http://ml:8000
       SUPABASE_URL: ${SUPABASE_URL:-}
-    ports: ["8080:8080"]
+    ports: ["8080:8080"]   # open to the network, for a phone on this Wi-Fi
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -74,9 +78,11 @@ services:
     environment:
       DATABASE_URL: postgresql://tangent:tangent@postgres:5432/tangent
       REDIS_URL: redis://redis:6379/0
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
 
 volumes:
   pgdata:
+  redisdata:
+  redpandadata:

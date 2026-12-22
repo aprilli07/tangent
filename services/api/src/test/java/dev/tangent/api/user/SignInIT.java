@@ -82,6 +82,10 @@ class SignInIT {
 		mvc.perform(get("/api/concepts/search").param("q", "abc")).andExpect(status().isOk());
 		mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/not-built-yet")).andExpect(status().isUnauthorized());
+		for (String inside : List.of("metrics", "env", "info")) {
+			mvc.perform(get("/actuator/" + inside)).andExpect(status().isUnauthorized());
+			mvc.perform(get("/actuator/" + inside).with(person("me-1", "Ada"))).andExpect(status().isNotFound());
+		}
 		mvc.perform(get("/api/me").header("Authorization", "Bearer nonsense")).andExpect(status().isUnauthorized());
 	}
 
@@ -112,6 +116,11 @@ class SignInIT {
 		assertThat(mine.get("props").get("deviceId").asString()).isEqualTo(device.toString());
 		assertThat(mine.get("props").get("position").asInt()).isEqualTo(1);
 		assertThat(published(anonymous).get("userId").asString()).isEqualTo(device.toString());
+
+		// Signed out, nobody can file events under an account.
+		mvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(body.formatted(UUID.randomUUID(), account)))
+			.andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.accepted").value(0));
 	}
 
 	private JsonNode published(UUID eventId) {

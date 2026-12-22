@@ -1,6 +1,8 @@
 package dev.tangent.api.user;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,6 +38,12 @@ public class UserRepository {
 	public UUID idFor(Jwt token) {
 		var id = jdbc.queryForList("SELECT id FROM users WHERE auth_subject = ?", UUID.class, token.getSubject());
 		return id.isEmpty() ? signedIn(token).id() : id.getFirst();
+	}
+
+	/** Which of these ids are accounts. */
+	public Set<UUID> accountsAmong(List<UUID> ids) {
+		return ids.isEmpty() ? Set.of()
+				: Set.copyOf(jdbc.queryForList("SELECT id FROM users WHERE id = ANY(?)", UUID.class, (Object) ids.toArray(UUID[]::new)));
 	}
 
 	private static String name(Jwt token) {

@@ -78,7 +78,7 @@ uv run python -m tangent_ml.eval_bridges regenerate     # rewrite judge failures
 Trails are served from an in-memory snapshot of the graph (top 30 links per concept in CSR arrays)
 and the scorer's embeddings and categories, loaded in the background ~20 s after startup (~190 MB).
 Until it's ready, and with `tangent.trails.in-memory: false`, the same trails come from Postgres.
-`/actuator/health` shows the snapshot's state and size. p95 at 20 trails/s: 19 ms from memory,
+`/actuator/health` says only whether the API is up; the log has the snapshot's size. p95 at 20 trails/s: 19 ms from memory,
 204 ms from Postgres.
 
 Trails are scored on clicks people actually make between articles, plus three terms from the
@@ -265,6 +265,18 @@ reader instead of 1.1, "much" is 1.8:
 | 100 | 41% | 20% | 98% | 59% |
 | 200 | 70% | 34% | 100% | 91% |
 | 710 | 100% | 84% | 100% | 100% |
+
+### Limits and safety
+
+- **LLM spending** stops for the day (UTC) at `LLM_DAILY_BUDGET_USD`, $0.10 by default: about 25 new trails. After
+  that, trails still work, and new connections have no text until tomorrow (`tangent_ml/budget.py`). The hard stop
+  is the credit limit on the OpenRouter key itself.
+- **Requests:** 300 a minute per address, of which 20 new trails, and at most 256 KB each (`RateLimitFilter`). On by
+  default; `make api` turns it off for load tests.
+- **Ports:** Postgres, Redis, Redpanda, its console and the ML service answer only on this computer. The API is open
+  to the network, so a phone can reach it.
+- **Status pages:** only `/actuator/health`, which says up or down.
+- **Events** sent without signing in can't be filed under someone's account.
 
 ### Sign-in
 

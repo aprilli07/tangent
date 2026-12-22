@@ -98,8 +98,8 @@ linker-evalset: ## Sample 300 items to hand-label → evals/entity_linking/label
 linker-eval:   ## Score the linker against the filled labels sheet → evals/entity_linking/results-2.6.md
 	cd services/ml && uv run --extra models python -m tangent_ml.linker.evalset score
 
-api:           ## Run the Spring Boot API on the host (needs `make up`)
-	cd services/api && ./gradlew bootRun
+api:           ## Run the Spring Boot API on the host, without request limits (needs `make up`)
+	cd services/api && ./gradlew bootRun --args='--tangent.limits.enabled=false'
 
 ml:            ## Run the FastAPI ML service on the host
 	cd services/ml && uv run uvicorn tangent_ml.main:app --reload --port 8000
