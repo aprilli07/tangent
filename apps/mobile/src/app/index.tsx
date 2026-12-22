@@ -1,5 +1,5 @@
-import { Link, router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import {
   ActivityIndicator,
@@ -14,12 +14,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, Concept, generateTrail, searchTopics, track } from '../api';
+import { ApiError, Concept, Feed, generateTrail, getFeed, searchTopics, track } from '../api';
 import { useAuth } from '../auth';
 import { MAX_CONTENT_WIDTH, shared } from '../layout';
 import { dismissWelcome, needsWelcome, useStore } from '../store';
 
-// Shown while the box is empty, so a first-time visitor doesn't have to guess Wikipedia titles.
+// Shown while the box is empty and there are no ready-made trails to show instead.
 const EXAMPLES = ['Octopus', 'Silk Road', 'Black hole', 'Jazz', 'Leonardo da Vinci', 'Coffee', 'Vikings', 'Origami'];
 
 // Suggestions start at three letters: shorter prefixes match too much to be useful.
@@ -44,6 +44,24 @@ function useSuggestions(query: string): Concept[] {
   return q.length >= MIN_QUERY && found.q === q ? found.topics : [];
 }
 
+// Asked for again on every visit: what was just read changes it. Null while the first one loads.
+function useFeed(reader: string | null, ready: boolean): Feed | null {
+  const [feed, setFeed] = useState<{ reader: string | null; value: Feed } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (!ready) return;
+      let current = true;
+      getFeed().then((value) => {
+        if (current && value) setFeed({ reader, value });
+      });
+      return () => {
+        current = false;
+      };
+    }, [reader, ready]),
+  );
+  return feed && feed.reader === reader ? feed.value : null;
+}
+
 export default function Home() {
   const width = Math.min(useWindowDimensions().width, MAX_CONTENT_WIDTH);
   const store = useStore();
@@ -54,6 +72,7 @@ export default function Home() {
   const [picked, setPicked] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const feed = useFeed(account?.id ?? null, status !== 'loading');
   const suggestions = useSuggestions(picked === query ? '' : query);
 
   async function start(title: string) {
@@ -183,7 +202,38 @@ export default function Home() {
           </View>
         )}
 
-        {!loading && !query.trim() && (
+        {!loading && !query.trim() && !!feed?.trails.length && (
+          <View style={styles.examples}>
+            <Text style={styles.feedTitle}>{feed.personal ? 'For you' : "Today's trails"}</Text>
+            {feed.trails.map((t) => (
+              <Pressable
+                accessibilityRole="button"
+                key={t.trailId}
+                style={({ pressed }) => [styles.feedCard, pressed && styles.pressed]}
+                onPress={() => router.push({ pathname: '/trail/[id]', params: { id: t.trailId } })}
+              >
+                {t.thumbnailUrl ? (
+                  <Image source={{ uri: t.thumbnailUrl }} style={styles.feedImage} />
+                ) : (
+                  <View style={[styles.feedImage, styles.thumbEmpty]} />
+                )}
+                <View style={styles.feedText}>
+                  <Text style={styles.feedReason} numberOfLines={1}>
+                    {t.reason}
+                  </Text>
+                  <Text style={styles.suggestionTitle} numberOfLines={1}>
+                    {t.title}
+                  </Text>
+                  <Text style={styles.muted} numberOfLines={2}>
+                    → {t.stops.join(' → ')}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {!loading && !query.trim() && !feed?.trails.length && (
           <View style={styles.examples}>
             <Text style={styles.muted}>Or try one of these</Text>
             <View style={styles.chips}>
@@ -251,6 +301,20 @@ const styles = StyleSheet.create({
   suggestionTitle: { fontSize: 16, fontWeight: '600', color: '#111827' },
   muted: { color: '#6b7280', fontSize: 13 },
   examples: { marginHorizontal: 16, marginTop: 8, gap: 10 },
+  feedTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
+  feedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  feedImage: { width: 72, height: 72, borderRadius: 12, backgroundColor: '#f3f4f6' },
+  feedText: { flex: 1, gap: 2 },
+  feedReason: { color: '#4f46e5', fontSize: 12, fontWeight: '600' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   legal: { color: '#9ca3af', fontSize: 11, marginHorizontal: 16, marginTop: 32, marginBottom: 16 },
   link: { textDecorationLine: 'underline' },

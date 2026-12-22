@@ -75,6 +75,13 @@ public class KnowledgeRepository {
 		return out;
 	}
 
+	/** Changes whenever {@link #direct} may have. */
+	public String version(UUID user) {
+		return jdbc.queryForObject(
+				"SELECT count(*) || '@' || coalesce(max(updated_at)::text, '') FROM user_concept_knowledge WHERE user_id = ?",
+				String.class, user);
+	}
+
 	public List<Long> conceptsOf(UUID trail) {
 		return jdbc.queryForList("SELECT concept_id FROM trail_steps WHERE trail_id = ? ORDER BY position", Long.class, trail);
 	}

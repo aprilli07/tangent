@@ -48,6 +48,7 @@ curl -s -X POST localhost:8080/api/trails/generate -H 'Content-Type: application
   -d '{"seedTitle":"Silk Road","length":6}' | jq '.steps[].title, .breakdown'
 make eval-trails   # 50 fixed seeds: how often trails drift off topic or repeat themselves
 make loadtest      # k6: 20 trails/s for 60 s; p95 must stay under 50 ms
+make loadtest-feed # k6: 100 start screens/s for 30 s; p95 must stay under 30 ms
 ```
 
 Each card after the first explains why it follows from the one before ("bridge" text). The ML
@@ -192,8 +193,21 @@ For someone signed in, trails cost extra for steps they may already know (`trail
 Signed out, everyone gets the same trail.
 
 ```bash
-make knowledge   # per account: knowledge, frontier, and trails with and without the novelty cost
+make knowledge   # per account: knowledge, frontier, start screen, and trails with and without the novelty cost
 ```
+
+### The start screen's trails
+
+`GET /api/feed` returns up to 10 ready-made trails as JSON from Redis.
+
+- **Overnight** (`TrailPool`): a trail from each of the 255 onboarding topics. The API checks every minute
+  whether today's pool exists, and a day starts at 3 am, so a laptop that was asleep catches up. Signed-out
+  readers get a daily selection of 10, spread over interests.
+- **Signed in** (`FeedService`): up to 5 new trails from their frontier, up to 5 from the pool that match their
+  interests, then the daily selection. Topics they have already read or know are left out. It is made
+  again on the first request after their knowledge, their interests or the day changes.
+- The same steps always get the same trail id, so nightly runs don't fill the database.
+- No bridges are written ahead of time, because each one costs money. They are written when a trail is opened.
 
 ### Sign-in
 

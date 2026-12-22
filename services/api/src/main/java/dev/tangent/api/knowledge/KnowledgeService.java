@@ -45,8 +45,11 @@ public class KnowledgeService {
 		return out;
 	}
 
-	/** @param because title of the concept they know that leads to this one */
-	public record Suggestion(Concept concept, String because, double pKnown) {
+	/**
+	 * @param because title of the concept they know that leads to this one
+	 * @param becausePKnown how likely they are to know that one: less if they have only read its card
+	 */
+	public record Suggestion(Concept concept, String because, double becausePKnown, double pKnown) {
 	}
 
 	/** Concepts that are probably new to this person, next to ones they know. Empty until we know some. */
@@ -59,7 +62,8 @@ public class KnowledgeService {
 		var byId = concepts.findAllById(ids).stream().collect(Collectors.toMap(Concept::id, c -> c));
 		return next.stream()
 			.filter(n -> byId.containsKey(n.conceptId()) && byId.containsKey(n.because()))
-			.map(n -> new Suggestion(byId.get(n.conceptId()), byId.get(n.because()).title(), n.pKnown()))
+			.map(n -> new Suggestion(byId.get(n.conceptId()), byId.get(n.because()).title(),
+					direct.get(n.because()), n.pKnown()))
 			.toList();
 	}
 }

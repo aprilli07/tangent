@@ -24,6 +24,14 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+// As the person signed in, if there is one. A sign-in that no longer works must not stop the reading.
+async function callAsReader(path: string, init: { method?: string; body?: string } = {}): Promise<Response> {
+  const type: Record<string, string> = init.body ? { 'Content-Type': 'application/json' } : {};
+  const signedIn = await authHeader().catch(() => ({}));
+  const res = await call(path, { ...init, headers: { ...type, ...signedIn } });
+  return res.status === 401 ? call(path, { ...init, headers: type }) : res;
+}
+
 export type Concept = {
   id: number;
   qid: string | null;
@@ -84,14 +92,7 @@ export type EventType =
 
 // Signed in, the trail steers past what they already know.
 export async function generateTrail(seedTitle: string, length = 6): Promise<Trail> {
-  const ask = (headers: Record<string, string>) =>
-    call('/api/trails/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify({ seedTitle, length }),
-    });
-  let res = await ask(await authHeader().catch(() => ({})));
-  if (res.status === 401) res = await ask({}); // a sign-in that no longer works must not stop the reading
+  const res = await callAsReader('/api/trails/generate', { method: 'POST', body: JSON.stringify({ seedTitle, length }) });
   if (res.status === 404) {
     throw new ApiError(`No topic called "${seedTitle}". Pick one of the suggestions as you type.`, false);
   }
@@ -100,6 +101,20 @@ export async function generateTrail(seedTitle: string, length = 6): Promise<Trai
   }
   if (!res.ok) throw new ApiError(`Something went wrong on our side (${res.status}). Try again.`, true);
   return res.json();
+}
+
+// A trail on the start screen, ready to open by id. `stops` are the titles after the first.
+export type FeedCard = { trailId: string; title: string; reason: string; stops: string[]; thumbnailUrl: string | null };
+export type Feed = { personal: boolean; trails: FeedCard[] };
+
+// Today's trails, or this person's when signed in. Null on any failure: the start screen works without.
+export async function getFeed(): Promise<Feed | null> {
+  try {
+    const res = await callAsReader('/api/feed');
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 // Topic titles for the start box. Empty on any failure: suggestions are a convenience.

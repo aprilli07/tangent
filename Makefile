@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile phone web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -34,9 +34,9 @@ replay-events: ## Read all user events again from the start (stop the API first;
 	  docker compose exec -T redpanda rpk group seek $$g --to start | \
 	    awk '{print} /non-empty/{bad=1} END{if (bad) print "The API is still running or stopping: stop it, wait, try again"; exit bad}' || exit 1; done
 
-knowledge:     ## What we think each account knows, what's next for them, and how it changes their trails (only reads)
+knowledge:     ## What we think each account knows, what's next for them, their start screen, and how it changes their trails
 	@cd services/api && ./gradlew -q bootJar && java -jar build/libs/api-0.0.1-SNAPSHOT.jar --server.port=0 --tangent.knowledge.report=true \
-	  --tangent.trails.in-memory=false --tangent.loaders.summary.enabled=false --tangent.loaders.content.enabled=false \
+	  --tangent.trails.in-memory=false --tangent.trails.nightly-pool=false --tangent.loaders.summary.enabled=false --tangent.loaders.content.enabled=false \
 	  --tangent.loaders.links.enabled=false --tangent.loaders.events.enabled=false --logging.level.root=ERROR --spring.main.banner-mode=off
 
 openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
@@ -106,6 +106,9 @@ eval-trails:   ## Generate trails for 50 fixed seeds and report drift/echo (need
 
 loadtest:      ## k6 load test of trail generation, 20 trails/s for 60 s (needs `make api`; RATE=100 to push)
 	docker run --rm -i -e API=http://host.docker.internal:8080 -e RATE=$(or $(RATE),20) grafana/k6 run - < loadtest/trails.js
+
+loadtest-feed: ## k6 load test of the start screen, 100 requests/s for 30 s; p95 must stay under 30 ms
+	docker run --rm -i -e API=http://host.docker.internal:8080 grafana/k6 run - < loadtest/feed.js
 
 mobile:        ## Expo dev server; scan the QR code with Expo Go
 	cd apps/mobile && npx expo start

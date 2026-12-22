@@ -2,6 +2,7 @@ package dev.tangent.api.onboarding;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 import dev.tangent.api.knowledge.Evidence;
@@ -19,6 +20,11 @@ public class OnboardingRepository {
 	public OnboardingRepository(JdbcTemplate jdbc, KnowledgeRepository knowledge) {
 		this.jdbc = jdbc;
 		this.knowledge = knowledge;
+	}
+
+	/** Slugs, always in the same order. */
+	public List<String> interestsOf(UUID user) {
+		return jdbc.queryForList("SELECT interest FROM user_interests WHERE user_id = ? ORDER BY interest", String.class, user);
 	}
 
 	/** Safe to repeat: the app sends the answers again if it didn't hear back. */
