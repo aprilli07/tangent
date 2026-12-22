@@ -19,6 +19,9 @@ import { ApiError, generateTrail, track, Trail } from './api';
 import { shared } from './layout';
 import { TrailCard } from './TrailCard';
 
+// Leaving a card sooner than this counts as skipping it: too fast to read even a short summary.
+const SKIP_MS = 1500;
+
 type Page = { kind: 'card'; at: number } | { kind: 'end' };
 
 // Swipe on touch screens, Back/Next buttons everywhere, arrow keys on the web. After the last card
@@ -32,6 +35,9 @@ export function TrailPager({ trail, width }: { trail: Trail; width: number }) {
   const at = useRef(0);
   // Set while a Back/Next/arrow scroll animates, so the pages it passes don't count as viewed.
   const target = useRef<number | null>(null);
+  // The card on screen and since when, and the ones that stayed long enough to read.
+  const showing = useRef<{ id: number; since: number } | null>(null);
+  const read = useRef(new Set<number>());
   // Pages of a horizontal list don't stretch to its height, so each one is given it explicitly.
   const [height, setHeight] = useState<number | undefined>(undefined);
   const listRef = useRef<FlatList<Page>>(null);
@@ -48,7 +54,14 @@ export function TrailPager({ trail, width }: { trail: Trail; width: number }) {
       target.current = null;
       at.current = shown;
       setIndex(shown);
-      if (page.kind === 'card') track('card_view', trail.steps[page.at].id, trail.id);
+      const id = page.kind === 'card' ? trail.steps[page.at].id : null;
+      const left = showing.current;
+      if (left && left.id !== id) {
+        if (Date.now() - left.since >= SKIP_MS) read.current.add(left.id);
+        else if (!read.current.has(left.id)) track('skip', left.id, trail.id); // not when flicking back past it
+      }
+      if (left?.id !== id) showing.current = id === null ? null : { id, since: Date.now() };
+      if (id !== null) track('card_view', id, trail.id);
       else track('trail_complete', undefined, trail.id, { steps: trail.steps.length });
     },
     // the pager is keyed by trail id, so these never change for its lifetime

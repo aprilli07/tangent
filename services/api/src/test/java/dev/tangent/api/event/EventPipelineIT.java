@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import dev.tangent.api.TestcontainersConfiguration;
+import dev.tangent.api.knowledge.Evidence;
 import dev.tangent.api.knowledge.KnowledgeRepository;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,9 @@ class EventPipelineIT {
 
 	@Autowired
 	KnowledgeRepository knowledge;
+
+	@Autowired
+	dev.tangent.api.trail.TrailRepository trails;
 
 	@Autowired
 	TrendingCounter trending;
@@ -94,6 +98,7 @@ class EventPipelineIT {
 					last.eventId())).isOne();
 			assertThat(pKnown(user, known)).isCloseTo(0.9, org.assertj.core.data.Offset.offset(1e-6));
 			assertThat(score(read)).isEqualTo(4); // go_deeper 3 + card_view 1, once each
+			assertThat(pKnown(user, read)).isBetween(0.5, 0.7); // viewed and read, counted once each
 		});
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM interaction_events WHERE user_id = ?", Long.class, user))
 			.isEqualTo(4);
@@ -127,23 +132,49 @@ class EventPipelineIT {
 	}
 
 	@Test
-	void theLatestAnswerWinsWhateverTheOrder() {
-		UUID user = user("pipeline-2");
+	void evidenceGivesTheSameKnowledgeInAnyOrder() {
+		UUID one = user("pipeline-2");
+		UUID other = user("pipeline-3");
 		long c = concept("Pipeline Changed My Mind");
-		Instant monday = Instant.now().minus(2, ChronoUnit.DAYS);
+		Instant monday = Instant.now().minus(3, ChronoUnit.DAYS);
 		Instant tuesday = monday.plus(1, ChronoUnit.DAYS);
+		Instant wednesday = monday.plus(2, ChronoUnit.DAYS);
 
-		assertThat(knowledge.said(user, List.of(c), KnowledgeRepository.SAYS_NEW, tuesday)).isOne();
-		assertThat(knowledge.said(user, List.of(c), KnowledgeRepository.SAYS_KNOWN, monday)).isZero();
-		assertThat(pKnown(user, c)).isLessThan(0.5);
-		// A clock that runs a year ahead doesn't lock the answer in.
-		assertThat(knowledge.said(user, List.of(c), KnowledgeRepository.SAYS_KNOWN, Instant.now().plus(365, ChronoUnit.DAYS)))
-			.isOne();
-		assertThat(knowledge.said(user, List.of(c), KnowledgeRepository.SAYS_NEW, Instant.now().plus(1, ChronoUnit.HOURS)))
-			.isOne();
-		// Signed-out devices and concepts that don't exist are skipped.
-		assertThat(knowledge.said(UUID.randomUUID(), List.of(c), 0.9, tuesday)).isZero();
-		assertThat(knowledge.said(user, List.of(-1L), 0.9, tuesday)).isZero();
+		knowledge.record(one, List.of(c), Evidence.SAYS_KNOWN, monday);
+		knowledge.record(one, List.of(c), Evidence.SAYS_NEW, tuesday);
+		knowledge.record(one, List.of(c), Evidence.READ, wednesday);
+
+		knowledge.record(other, List.of(c), Evidence.READ, wednesday);
+		knowledge.record(other, List.of(c), Evidence.SAYS_NEW, tuesday);
+		knowledge.record(other, List.of(c), Evidence.SAYS_KNOWN, monday);
+		knowledge.record(other, List.of(c), Evidence.READ, monday); // an older one doesn't replace the last
+
+		assertThat(pKnown(one, c)).isEqualTo(pKnown(other, c)).isBetween(0.4, 0.5);
+
+		// Signed-out devices and concepts that don't exist are skipped; a skipped card leaves nothing.
+		knowledge.record(UUID.randomUUID(), List.of(c), Evidence.READ, monday);
+		knowledge.record(one, List.of(-1L), Evidence.READ, monday);
+		long skipped = concept("Pipeline Skipped");
+		knowledge.record(one, List.of(skipped), Evidence.VIEWED, monday);
+		knowledge.record(one, List.of(skipped), Evidence.SKIPPED, tuesday);
+		assertThat(knowledge.direct(one)).containsOnlyKeys(c);
+	}
+
+	@Test
+	void finishingATrailCountsForEveryCardSeenInIt() throws Exception {
+		UUID user = user("pipeline-4");
+		long seen = concept("Pipeline Finished");
+		long passed = concept("Pipeline Passed Over");
+		UUID trail = trails.save("Pipeline Finished", 0, List.of(seen, passed));
+		Instant now = Instant.now();
+		for (var e : List.of(event("card_view", user, seen, now), event("card_view", user, passed, now),
+				event("skip", user, passed, now), new InteractionEvent(UUID.randomUUID(), user, trail, null,
+						"trail_complete", null, now, Map.of()))) {
+			kafka.send(TOPIC, user.toString(), json.writeValueAsString(e)).get();
+		}
+		await().atMost(Duration.ofSeconds(30))
+			.untilAsserted(() -> assertThat(pKnown(user, seen)).isBetween(0.4, 0.5));
+		assertThat(knowledge.direct(user)).containsOnlyKeys(seen);
 	}
 
 	@Test

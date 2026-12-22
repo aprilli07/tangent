@@ -62,7 +62,7 @@ class TrailRepositoryIT {
 		jdbc.update("INSERT INTO bridges (src_concept_id, dst_concept_id, text, model) VALUES (?, ?, 'A to B.', 't')",
 				a, b);
 
-		var made = controller.generate(new TrailController.GenerateRequest("Reopen A", 3));
+		var made = controller.generate(new TrailController.GenerateRequest("Reopen A", 3), null);
 		var again = controller.get(made.id());
 
 		assertThat(again.steps().stream().map(Concept::id)).containsExactly(a, b, c);
@@ -95,7 +95,7 @@ class TrailRepositoryIT {
 		item("met", "mo1", "object", c, 0.55); // below min-confidence: not shown
 		item("wikipedia", "mw1", "article", c, 1.0); // the concept itself: never media
 
-		var made = controller.generate(new TrailController.GenerateRequest("Media A", 3));
+		var made = controller.generate(new TrailController.GenerateRequest("Media A", 3), null);
 
 		assertThat(made.media()).extracting(m -> m == null ? null : m.contentId()).containsExactly(video, paper, null);
 		assertThat(controller.get(made.id()).media()).isEqualTo(made.media());

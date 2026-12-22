@@ -27,7 +27,7 @@ public class MediaRepository {
 		return jdbc.query("""
 				SELECT * FROM (
 				  SELECT ci.id, cc.concept_id, ci.source, ci.kind, ci.title, ci.description, ci.url, ci.media_url,
-				         ci.license, ci.attribution, cc.confidence,
+				         ci.license, ci.attribution, cc.confidence::float8 AS confidence,
 				         row_number() OVER (PARTITION BY cc.concept_id, ci.kind
 				                            ORDER BY cc.confidence DESC, ci.id) AS rank
 				  FROM content_concepts cc JOIN content_items ci ON ci.id = cc.content_id

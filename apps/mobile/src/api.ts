@@ -82,12 +82,16 @@ export type EventType =
   | 'onboarding_complete'
   | 'onboarding_skip';
 
+// Signed in, the trail steers past what they already know.
 export async function generateTrail(seedTitle: string, length = 6): Promise<Trail> {
-  const res = await call('/api/trails/generate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ seedTitle, length }),
-  });
+  const ask = (headers: Record<string, string>) =>
+    call('/api/trails/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ seedTitle, length }),
+    });
+  let res = await ask(await authHeader().catch(() => ({})));
+  if (res.status === 401) res = await ask({}); // a sign-in that no longer works must not stop the reading
   if (res.status === 404) {
     throw new ApiError(`No topic called "${seedTitle}". Pick one of the suggestions as you type.`, false);
   }

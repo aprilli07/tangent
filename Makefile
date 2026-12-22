@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile phone web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile phone web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -27,7 +27,17 @@ lag:           ## How far each consumer is behind (LAG should be 0); same in the
 	@docker compose exec -T redpanda rpk group describe -r 'tangent-.*' | awk '/^GROUP /{g=$$2} /^STATE /{s=$$2} /^TOTAL-LAG/{printf "%-30s %-8s %s behind\n", g, s, $$2}'
 
 replay-events: ## Read all user events again from the start (stop the API first; changes nothing if all is well)
-	@for g in tangent-event-sink tangent-knowledge tangent-trending; do docker compose exec -T redpanda rpk group seek $$g --to start || exit 1; done
+	@for i in 1 2 3 4 5 6 7 8 9 10 11 12; do \
+	  docker compose exec -T redpanda rpk group describe -r 'tangent-(event-sink|knowledge|trending)' | grep -qE '^STATE +[^E ]' || break; \
+	  echo "Waiting for the stopped API to be let go (up to a minute)"; sleep 5; done
+	@for g in tangent-event-sink tangent-knowledge tangent-trending; do \
+	  docker compose exec -T redpanda rpk group seek $$g --to start | \
+	    awk '{print} /non-empty/{bad=1} END{if (bad) print "The API is still running or stopping: stop it, wait, try again"; exit bad}' || exit 1; done
+
+knowledge:     ## What we think each account knows, what's next for them, and how it changes their trails (only reads)
+	@cd services/api && ./gradlew -q bootJar && java -jar build/libs/api-0.0.1-SNAPSHOT.jar --server.port=0 --tangent.knowledge.report=true \
+	  --tangent.trails.in-memory=false --tangent.loaders.summary.enabled=false --tangent.loaders.content.enabled=false \
+	  --tangent.loaders.links.enabled=false --tangent.loaders.events.enabled=false --logging.level.root=ERROR --spring.main.banner-mode=off
 
 openalex:      ## Most-cited papers per research area into content_items (~25K, ~3 min; needs `make api`)
 	cd services/ingest && uv run python -u -m tangent_ingest openalex

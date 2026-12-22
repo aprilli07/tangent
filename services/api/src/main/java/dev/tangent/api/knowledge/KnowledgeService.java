@@ -1,0 +1,65 @@
+package dev.tangent.api.knowledge;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import dev.tangent.api.concept.Concept;
+import dev.tangent.api.concept.ConceptRepository;
+import dev.tangent.api.concept.GraphSnapshotLoader;
+import org.springframework.stereotype.Service;
+
+/** {@link KnowledgeModel} on a person's stored knowledge and the concept graph. */
+@Service
+public class KnowledgeService {
+
+	private final KnowledgeRepository knowledge;
+	private final ConceptRepository concepts;
+	private final GraphSnapshotLoader snapshots;
+
+	public KnowledgeService(KnowledgeRepository knowledge, ConceptRepository concepts, GraphSnapshotLoader snapshots) {
+		this.knowledge = knowledge;
+		this.concepts = concepts;
+		this.snapshots = snapshots;
+	}
+
+	/**
+	 * How familiar concepts are to this person, for the trail search's novelty cost: 0 for anything
+	 * unknown (left out), towards 1 for what they surely know.
+	 */
+	public Map<Long, Double> familiarity(UUID user) {
+		var direct = knowledge.direct(user);
+		var estimates = snapshots.current()
+			.map(g -> KnowledgeModel.spread(direct, g, g))
+			.orElseGet(() -> KnowledgeModel.spread(direct, concepts, concepts));
+		Map<Long, Double> out = new HashMap<>();
+		estimates.forEach((id, p) -> {
+			double familiar = KnowledgeModel.beyondPrior(p);
+			if (familiar > 0) {
+				out.put(id, familiar);
+			}
+		});
+		return out;
+	}
+
+	/** @param because title of the concept they know that leads to this one */
+	public record Suggestion(Concept concept, String because, double pKnown) {
+	}
+
+	/** Concepts that are probably new to this person, next to ones they know. Empty until we know some. */
+	public List<Suggestion> frontier(UUID user, int limit) {
+		var direct = knowledge.direct(user);
+		var next = snapshots.current()
+			.map(g -> KnowledgeModel.frontier(direct, g, g, limit))
+			.orElseGet(() -> KnowledgeModel.frontier(direct, concepts, concepts, limit));
+		var ids = next.stream().flatMap(n -> Stream.of(n.conceptId(), n.because())).distinct().toList();
+		var byId = concepts.findAllById(ids).stream().collect(Collectors.toMap(Concept::id, c -> c));
+		return next.stream()
+			.filter(n -> byId.containsKey(n.conceptId()) && byId.containsKey(n.because()))
+			.map(n -> new Suggestion(byId.get(n.conceptId()), byId.get(n.because()).title(), n.pKnown()))
+			.toList();
+	}
+}
