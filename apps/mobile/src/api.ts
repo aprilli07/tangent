@@ -3,8 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { authHeader } from './auth';
 import { deviceId } from './store';
 
-// On a phone, localhost is the phone itself: set EXPO_PUBLIC_API_URL to your laptop's LAN IP,
-// e.g. EXPO_PUBLIC_API_URL=http://192.168.1.20:8080 npx expo start
+// On a phone, localhost is the phone itself: `make phone` sets this to the laptop's network name.
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080';
 
 // What went wrong, worded for the person using the app; `retry` says whether trying again can help.

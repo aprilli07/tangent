@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest mobile phone web test
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088)
 	docker compose up -d postgres redis redpanda redpanda-console
@@ -93,6 +93,10 @@ loadtest:      ## k6 load test of trail generation, 20 trails/s for 60 s (needs 
 
 mobile:        ## Expo dev server; scan the QR code with Expo Go
 	cd apps/mobile && npx expo start
+
+phone:         ## Same, for a phone on this Wi-Fi: uses the Mac's network name, which sign-in needs
+	cd apps/mobile && H=$$(scutil --get LocalHostName).local && \
+	EXPO_PUBLIC_API_URL=http://$$H:8080 REACT_NATIVE_PACKAGER_HOSTNAME=$$H npx expo start --go
 
 web:           ## Same app in the browser at http://localhost:8081
 	cd apps/mobile && npx expo start --web
