@@ -122,6 +122,45 @@ def test_missing_key_never_calls_out():
         run(llm(handler, key="").complete([]))
 
 
+class Budget:
+    def __init__(self, limit):
+        self.limit, self.spent = Decimal(limit), []
+
+    async def check(self):
+        if sum(self.spent) >= self.limit:
+            raise b.LlmUnavailable("spent")
+
+    async def add(self, cost):
+        self.spent.append(cost if cost is not None else Decimal(1))
+
+
+def test_nothing_is_asked_once_the_budget_is_spent():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(200, json=reply("ok", cost=0.04))
+
+    client = llm(handler)
+    client.budget = Budget("0.08")
+    run(client.complete([]))
+    run(client.complete([]))
+    with pytest.raises(b.LlmUnavailable, match="spent"):
+        run(client.complete([]))
+    assert len(calls) == 2 and client.budget.spent == [Decimal("0.04")] * 2
+
+
+def test_a_timeout_counts_as_spending():
+    def handler(request):
+        raise httpx.ReadTimeout("slow")
+
+    client = llm(handler)
+    client.budget = Budget(5)
+    with pytest.raises(httpx.ReadTimeout):
+        run(client.complete([]))
+    assert client.budget.spent == [Decimal(1)]
+
+
 def test_service_generates_once_then_serves_from_cache():
     calls = []
 

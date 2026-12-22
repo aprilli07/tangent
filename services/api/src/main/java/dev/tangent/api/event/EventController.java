@@ -2,6 +2,8 @@ package dev.tangent.api.event;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import dev.tangent.api.config.TangentProperties;
@@ -48,12 +50,20 @@ public class EventController {
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	public Map<String, Integer> ingest(@Valid @RequestBody Batch batch, @AuthenticationPrincipal Jwt token) {
 		UUID account = token == null ? null : users.idFor(token);
+		// Signed out, the id is the device's own. An account's would file events under someone else.
+		var accounts = account != null ? Set.<UUID>of()
+				: users.accountsAmong(batch.events().stream().map(InteractionEvent::userId).filter(Objects::nonNull).distinct().toList());
+		int accepted = 0;
 		for (InteractionEvent sent : batch.events()) {
+			if (sent.userId() != null && accounts.contains(sent.userId())) {
+				continue;
+			}
+			accepted++;
 			InteractionEvent e = account == null ? sent : sent.by(account);
 			// Key by user so one user's events stay ordered within a partition.
 			String key = e.userId() == null ? e.eventId().toString() : e.userId().toString();
 			kafka.send(topic, key, json.writeValueAsString(e));
 		}
-		return Map.of("accepted", batch.events().size());
+		return Map.of("accepted", accepted);
 	}
 }

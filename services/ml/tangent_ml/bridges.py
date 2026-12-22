@@ -118,13 +118,20 @@ def _body(model: str, messages: list[dict[str, str]], params: dict | None) -> di
     return {k: v for k, v in body.items() if v is not None}  # a None override drops the default
 
 
+class Budget(Protocol):
+    async def check(self) -> None: ...  # raises LlmUnavailable when it is spent
+    async def add(self, cost: Decimal | None) -> None: ...
+
+
 class OpenRouter:
     """Chat completions via OpenRouter, with the request's token usage and cost."""
 
-    def __init__(self, client: httpx.AsyncClient, api_key: str, model: str, max_concurrency: int = 8):
+    def __init__(self, client: httpx.AsyncClient, api_key: str, model: str, max_concurrency: int = 8,
+                 budget: Budget | None = None):
         self.client = client
         self.api_key = api_key
         self.model = model
+        self.budget = budget
         self._slots = asyncio.Semaphore(max_concurrency)
 
     async def complete(self, messages: list[dict[str, str]], params: dict | None = None,
@@ -133,14 +140,21 @@ class OpenRouter:
         if not self.api_key:
             raise LlmUnavailable("OPENROUTER_API_KEY is not set (add a Tangent-only key to .env)")
         async with self._slots:
+            if self.budget:
+                await self.budget.check()
             start = time.perf_counter()
             for attempt in range(3):
-                resp = await self.client.post(
-                    OPENROUTER_URL,
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json=_body(self.model, messages, params),
-                    timeout=timeout,
-                )
+                try:
+                    resp = await self.client.post(
+                        OPENROUTER_URL,
+                        headers={"Authorization": f"Bearer {self.api_key}"},
+                        json=_body(self.model, messages, params),
+                        timeout=timeout,
+                    )
+                except httpx.ReadTimeout:  # it may have been answered, and charged
+                    if self.budget:
+                        await self.budget.add(None)
+                    raise
                 if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
                     await asyncio.sleep(2**attempt)
                     continue
@@ -153,6 +167,8 @@ class OpenRouter:
         body = resp.json()
         usage = body.get("usage") or {}
         cost = usage.get("cost")
+        if self.budget:
+            await self.budget.add(Decimal(str(cost)) if cost is not None else None)
         return Completion(
             text=body["choices"][0]["message"]["content"] or "",
             prompt_tokens=usage.get("prompt_tokens"),

@@ -1,3 +1,6 @@
+server:
+  forward-headers-strategy: native   # behind a reverse proxy, the visitor's address; trusted from private addresses only
+
 spring:
   application:
     name: tangent-api
@@ -38,11 +41,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health   # only up or down: these pages are open to everyone
 
 tangent:
   ml-base-url: http://localhost:8000
   supabase-url: ${SUPABASE_URL:}   # who signs people in; blank = nobody can, and the rest still works
+  limits:                 # per address; see RateLimitFilter
+    enabled: true
+    requests-per-minute: 300
+    trails-per-minute: 20
   topics:
     user-events: user.events
     wikipedia-content: raw.content.wikipedia
