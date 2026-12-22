@@ -61,6 +61,7 @@ tangent:
     in-memory: true       # snapshot of graph + features in RAM (~190 MB); Postgres serves while it loads
     beam-width: 6
     max-neighbors: 30
+    novelty-weight: 2     # cost of a step the signed-in person already knows; see KnowledgeModel
     media:                # items attached to steps; see TangentProperties.Media
       min-kinds: 2
       max-score-loss: 1.0

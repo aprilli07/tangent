@@ -12,15 +12,19 @@ import dev.tangent.api.concept.Concept;
 import dev.tangent.api.concept.ConceptRepository;
 import dev.tangent.api.concept.GraphSnapshotLoader;
 import dev.tangent.api.config.TangentProperties;
+import dev.tangent.api.knowledge.KnowledgeService;
 import dev.tangent.api.media.Attachment;
 import dev.tangent.api.media.MediaIndex;
 import dev.tangent.api.media.MediaPicker;
 import dev.tangent.api.media.MediaRepository;
+import dev.tangent.api.user.UserRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,10 +45,12 @@ public class TrailController {
 	private final TrailRepository trails;
 	private final MediaRepository media;
 	private final MediaIndex mediaIndex;
+	private final KnowledgeService knowledge;
+	private final UserRepository users;
 
 	public TrailController(ConceptRepository concepts, GraphSnapshotLoader snapshots, TangentProperties props,
 			BridgeRepository bridges, MlBridgeClient ml, TrailRepository trails, MediaRepository media,
-			MediaIndex mediaIndex) {
+			MediaIndex mediaIndex, KnowledgeService knowledge, UserRepository users) {
 		this.concepts = concepts;
 		this.snapshots = snapshots;
 		this.settings = props.trails();
@@ -53,6 +59,8 @@ public class TrailController {
 		this.trails = trails;
 		this.media = media;
 		this.mediaIndex = mediaIndex;
+		this.knowledge = knowledge;
+		this.users = users;
 	}
 
 	/** The in-memory snapshot when it's loaded, otherwise Postgres; both give identical trails. */
@@ -83,13 +91,15 @@ public class TrailController {
 	 * A trail from a seed concept, scored on clicks and summary embeddings ({@link TrailFinder}), with
 	 * an item attached to each step that has one. Of the search's best trails, the top one is taken
 	 * unless it mixes fewer than {@code media.minKinds} kinds of media and another, scoring within
-	 * {@code media.maxScoreLoss} of it, does. Personalization (known concepts) comes in a later phase.
+	 * {@code media.maxScoreLoss} of it, does. For someone signed in, steps they already know cost extra.
 	 */
 	@PostMapping("/generate")
-	public TrailResponse generate(@Valid @RequestBody GenerateRequest req) {
+	public TrailResponse generate(@Valid @RequestBody GenerateRequest req, @AuthenticationPrincipal Jwt token) {
 		Concept seed = concepts.findByTitle(req.seedTitle())
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown concept: " + req.seedTitle()));
-		var best = finder().find(seed.id(), req.length(), Map.of(), 0.0);
+		double novelty = this.settings.noveltyWeight();
+		Map<Long, Double> familiar = token == null || novelty == 0 ? Map.of() : knowledge.familiarity(users.idFor(token));
+		var best = finder().find(seed.id(), req.length(), familiar, novelty);
 		if (best.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
 					"Not enough outgoing links from " + seed.title() + " to build a trail");

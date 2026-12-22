@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.UUID;
 
+import dev.tangent.api.knowledge.Evidence;
 import dev.tangent.api.knowledge.KnowledgeRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -27,8 +28,8 @@ public class OnboardingRepository {
 		jdbc.update("INSERT INTO user_interests (user_id, interest) SELECT ?, unnest(?::text[])", user,
 				interests.toArray(String[]::new));
 		Instant now = Instant.now();
-		knowledge.said(user, known, KnowledgeRepository.SAYS_KNOWN, now);
-		knowledge.said(user, unknown, KnowledgeRepository.SAYS_NEW, now);
+		knowledge.record(user, known, Evidence.SAYS_KNOWN, now);
+		knowledge.record(user, unknown, Evidence.SAYS_NEW, now);
 		jdbc.update("UPDATE users SET onboarded_at = coalesce(onboarded_at, now()) WHERE id = ?", user);
 	}
 }

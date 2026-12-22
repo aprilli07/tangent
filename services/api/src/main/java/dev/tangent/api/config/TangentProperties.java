@@ -25,8 +25,11 @@ public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics top
 	/**
 	 * @param inMemory serve trails from an in-memory snapshot of the graph (default true); Postgres
 	 *        serves them while it loads, and always when this is false
+	 * @param noveltyWeight cost of a step the signed-in person surely knows, in nats of click
+	 *        probability; scaled down for ones they may know. 0 gives everyone the same trails
 	 */
-	public record Trails(int beamWidth, int maxNeighbors, TrailScoring scoring, Boolean inMemory, Media media) {
+	public record Trails(int beamWidth, int maxNeighbors, TrailScoring scoring, Boolean inMemory, double noveltyWeight,
+			Media media) {
 
 		public Trails {
 			if (scoring == null) {

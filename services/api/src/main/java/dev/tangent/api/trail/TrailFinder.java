@@ -98,8 +98,8 @@ public class TrailFinder {
 	}
 
 	/**
-	 * @param known concept id -> probability the user already knows it (missing = 0)
-	 * @param knownPenalty how much to subtract per hop, scaled by p(known)
+	 * @param known concept id -> how familiar it is to the user, 0 to 1 (missing = 0)
+	 * @param knownPenalty how much to subtract per hop, scaled by that
 	 * @return up to {@code beamWidth} complete trails, best first; empty if the graph dead-ends
 	 */
 	public List<Scored> find(long start, int length, Map<Long, Double> known, double knownPenalty) {

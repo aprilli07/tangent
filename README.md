@@ -122,11 +122,11 @@ independently:
 | Consumer (group) | Keeps |
 |---|---|
 | `EventSink` (`tangent-event-sink`) | every event, in `interaction_events` |
-| `KnowledgeUpdater` (`tangent-knowledge`) | "Know it" from signed-in people, in `user_concept_knowledge` |
+| `KnowledgeUpdater` (`tangent-knowledge`) | what signed-in people say, view, read, skip and finish, in `user_concept_evidence`; from that, `p_known` |
 | `TrendingCounter` (`tangent-trending`) | interest per concept and hour in Redis, for 7 days: `GET /api/trending?hours=24` |
 
-Replaying events is safe. The sink keeps one row per event id, the latest answer about a concept wins
-whatever order answers arrive in, and a person counts once per concept, action and hour in trends.
+Replaying events is safe. The sink keeps one row per event id, knowledge is worked out from the last
+time each kind of thing happened, and a person counts once per concept, action and hour in trends.
 Events that can't be read are parked on `user.events-dlt`. `make topics` keeps the topic for good, so
 knowledge and trends can be rebuilt from it.
 
@@ -173,7 +173,27 @@ obscure, dealt evenly. They are Wikipedia titles; one that isn't a usable concep
 
 It works signed out. The answers wait on the device and go to the account at sign-in
 (`PUT /api/me/onboarding`): interests to `user_interests`, and topics to `user_concept_knowledge` as
-`p_known` 0.9 or 0.1. Trails don't use them until the knowledge model (task 3.4).
+`p_known` 0.9 or 0.1.
+
+### What someone knows
+
+`KnowledgeModel` estimates `p_known`, how likely a signed-in person is to know a concept. All its
+numbers are judgement calls until there are enough people to fit them to.
+
+- **Directly:** their last answer sets it ("Know it" 0.9, "New to me" 0.1, neither 0.2). What they do after
+  that adds to it: a card viewed a little, finishing its trail a bit more, opening the article or media
+  most. A card left within 1.5 seconds counts as skipped and adds nothing.
+- **By association:** some of that carries over to linked concepts with similar summaries, up to 0.53.
+  These estimates are worked out per request and not stored.
+- **Frontier** (`GET /api/me/frontier`): concepts they probably don't know, next to ones they do, but not
+  nearly the same thing.
+
+For someone signed in, trails cost extra for steps they may already know (`trails.novelty-weight`).
+Signed out, everyone gets the same trail.
+
+```bash
+make knowledge   # per account: knowledge, frontier, and trails with and without the novelty cost
+```
 
 ### Sign-in
 
