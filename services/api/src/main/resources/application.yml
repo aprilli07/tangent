@@ -46,6 +46,7 @@ management:
 tangent:
   ml-base-url: http://localhost:8000
   supabase-url: ${SUPABASE_URL:}   # who signs people in; blank = nobody can, and the rest still works
+  local-cors: true        # the app may call from another local port; off on the server
   limits:                 # per address; see RateLimitFilter
     enabled: true
     requests-per-minute: 300

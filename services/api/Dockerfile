@@ -9,5 +9,6 @@ RUN ./gradlew --no-daemon bootJar -x test
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /src/build/libs/*-SNAPSHOT.jar app.jar
+USER nobody
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-jar", "app.jar"]

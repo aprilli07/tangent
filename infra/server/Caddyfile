@@ -1,0 +1,41 @@
+# SITE_ADDRESS is the site's name. Caddy gets and renews its certificate; for localhost it signs its own.
+{
+	admin off
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# Scripts only from here; pictures from anywhere, since cards link to Wikipedia, YouTube and museums.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' {$SUPABASE_URL}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 256KiB
+		}
+		reverse_proxy api:8080
+	}
+	handle /health {
+		rewrite * /actuator/health
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv
+		@built path /_expo/static/* /assets/*
+		header @built Cache-Control "public, max-age=31536000, immutable"   # their names change with their content
+		@page not path /_expo/static/* /assets/*
+		header @page Cache-Control "no-cache"
+		handle @built {
+			file_server
+		}
+		handle {
+			try_files {path} /index.html   # /trail/... and the rest are pages inside the app
+			file_server
+		}
+	}
+}

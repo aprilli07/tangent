@@ -3,6 +3,7 @@ package dev.tangent.api.config;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import java.time.Duration;
 import java.util.stream.Stream;
 
 import org.springframework.kafka.config.TopicBuilder;
@@ -47,7 +48,10 @@ public class KafkaTopicsConfig {
 	@Bean
 	KafkaAdmin.NewTopics userEventsTopics(TangentProperties props) {
 		String topic = props.topics().userEvents();
-		return new KafkaAdmin.NewTopics(TopicBuilder.name(topic).partitions(PARTITIONS).build(),
+		// A month, in daily files so old ones really go: deleted people's events must (UserRepository.delete).
+		return new KafkaAdmin.NewTopics(TopicBuilder.name(topic).partitions(PARTITIONS)
+			.config("retention.ms", String.valueOf(Duration.ofDays(30).toMillis()))
+			.config("segment.ms", String.valueOf(Duration.ofDays(1).toMillis())).build(),
 				TopicBuilder.name(topic + "-dlt").partitions(PARTITIONS).build());
 	}
 }

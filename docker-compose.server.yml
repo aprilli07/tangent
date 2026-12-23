@@ -1,0 +1,159 @@
+# The whole site on one server: `make server`. Only Caddy can be reached from outside; it serves the web app
+# and passes /api to the API, over HTTPS. Settings come from .env.server (infra/server/init-env.sh makes it).
+# Separate from docker-compose.yml, the laptop's development setup: own names, own data. Fits in 4 GB.
+name: tangent-server
+
+x-defaults: &defaults
+  restart: unless-stopped
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  web:
+    <<: *defaults
+    build:
+      context: ./apps/mobile
+      args:   # both public: they end up in the app
+        SUPABASE_URL: ${SUPABASE_URL:-}
+        SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infra/server/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data   # certificates
+    mem_limit: 128m
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    <<: *defaults
+    build: ./services/api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tangent
+      SPRING_DATASOURCE_USERNAME: tangent
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?make server creates .env.server with one}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      TANGENT_ML_BASE_URL: http://ml:8000
+      TANGENT_LOCAL_CORS: "false"   # app and API share an address here
+      SUPABASE_URL: ${SUPABASE_URL:-}
+    mem_limit: 1400m
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  ml:
+    <<: *defaults
+    build: ./services/ml
+    environment:
+      DATABASE_URL: postgresql://tangent:${POSTGRES_PASSWORD}@postgres:5432/tangent
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-0.10}
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      retries: 5
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  youtube-refresh:
+    <<: *defaults
+    build: ./services/ingest
+    environment:
+      DATABASE_URL: postgresql://tangent:${POSTGRES_PASSWORD}@postgres:5432/tangent
+      KAFKA_BOOTSTRAP: redpanda:9092
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    volumes:
+      - ingeststate:/app/.state   # today's quota
+    mem_limit: 256m
+    depends_on:
+      api: { condition: service_healthy }   # it stores the results
+
+  postgres:
+    <<: *defaults
+    image: pgvector/pgvector:pg17
+    command: postgres -c shared_buffers=256MB -c effective_cache_size=1GB -c maintenance_work_mem=256MB
+    environment:
+      POSTGRES_DB: tangent
+      POSTGRES_USER: tangent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}   # only used when the volume is first made
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    shm_size: 512m   # restoring builds its largest index here
+    mem_limit: 1200m
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U tangent -d tangent"]   # -h: not while it is being set up
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backup:
+    <<: *defaults
+    image: pgvector/pgvector:pg17
+    entrypoint: ["sh", "/backup.sh"]
+    command: daily
+    environment:
+      PGHOST: postgres
+      PGUSER: tangent
+      PGDATABASE: tangent
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./infra/server/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    mem_limit: 256m
+    healthcheck:   # unhealthy: no backup for over a day
+      test: ["CMD-SHELL", "find /backups -name 'tangent-[0-9]*.dump' -mmin -1560 | grep -q ."]
+      interval: 60s
+      start_period: 600s
+    depends_on:
+      api: { condition: service_healthy }   # the tables exist
+
+  redis:
+    <<: *defaults
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  redpanda:
+    <<: *defaults
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
+    # Unlike --mode dev-container, this writes events to disk before confirming them.
+    command: redpanda start --smp 1 --memory 1G --reserve-memory 0M --overprovisioned
+      --kafka-addr internal://0.0.0.0:9092 --advertise-kafka-addr internal://redpanda:9092
+    volumes:
+      - redpandadata:/var/lib/redpanda/data
+    mem_limit: 1200m
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 10s
+      retries: 20
+
+volumes:
+  caddydata:
+  pgdata:
+  redisdata:
+  redpandadata:
+  ingeststate:

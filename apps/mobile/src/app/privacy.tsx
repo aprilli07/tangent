@@ -33,7 +33,7 @@ const SECTIONS: { title: string; text: string[] }[] = [
     title: 'Deleting it',
     text: [
       'Choose "Delete my account" on the account page. Your sign-in, interests, reading history and everything worked out from them are deleted right away, including what the same device sent before you signed in, unless someone else signed in on it too.',
-      'Copies in the event log disappear within about a month. Until then, Tangent remembers the deleted random numbers so that nothing is restored by accident.',
+      'Copies disappear from backups within about a week and from the event log within about a month. Until then, Tangent remembers the deleted random numbers so that nothing is restored by accident.',
     ],
   },
 ];
