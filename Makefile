@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088) and the daily YouTube refresh
 	docker compose up -d --build postgres redis redpanda redpanda-console youtube-refresh
@@ -147,3 +147,24 @@ test:
 
 test-db:       ## The ML tests that need tables, in a database made for them and dropped again (needs `make up`)
 	cd services/ml && TEST_DATABASE_URL=postgresql://tangent:tangent@localhost:5432/postgres uv run pytest -q
+
+SERVER = docker compose -f docker-compose.server.yml --env-file .env.server
+
+server:        ## The whole site as on a real server, with HTTPS and nightly backups (settings: .env.server, made the first time)
+	@infra/server/init-env.sh
+	$(SERVER) up -d --build --wait --wait-timeout 600
+
+server-down:   ## Stop the site; its data stays
+	$(SERVER) down
+
+server-logs:
+	$(SERVER) logs -f --tail=100
+
+server-check:  ## Check the running site from outside
+	@infra/server/smoke.sh
+
+server-backup: ## Back up the site's database to backups/ now (it does so every day, and keeps a week)
+	$(SERVER) exec -T backup sh /backup.sh now
+
+server-restore: ## Replace the site's database with a backup: FILE=backups/...
+	@infra/server/restore.sh $(or $(FILE),$(error Which one? FILE=backups/...))

@@ -80,3 +80,17 @@ jobs:
       - run: npx expo lint
       # Catches bundling errors that type-checking misses (bad imports, platform-only modules on web).
       - run: npx expo export --platform web --output-dir dist
+
+  server:
+    name: Server (whole site, backup and restore)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: make server
+      - run: make server-check
+      - run: make server-backup
+      - run: make server-restore FILE="$(ls -t backups/tangent-*.dump | head -1)"
+      - run: make server-check
+      - if: failure()
+        run: docker compose -f docker-compose.server.yml --env-file .env.server logs --tail 200

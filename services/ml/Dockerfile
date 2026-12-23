@@ -7,5 +7,6 @@ COPY pyproject.toml uv.lock* ./
 RUN uv sync --no-dev --no-install-project
 COPY tangent_ml tangent_ml
 RUN uv sync --no-dev
+USER nobody
 EXPOSE 8000
-CMD ["uv", "run", "--no-sync", "uvicorn", "tangent_ml.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD [".venv/bin/uvicorn", "tangent_ml.main:app", "--host", "0.0.0.0", "--port", "8000"]

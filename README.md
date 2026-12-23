@@ -418,6 +418,37 @@ Cards link out: a video opens on YouTube, a paper at its publisher, an object at
 is played or copied in the app, and the home screen links YouTube's Terms of Service and Google's
 Privacy Policy, as YouTube's API terms ask.
 
+## Running it as a server
+
+```bash
+make server         # the whole site: web app, API, ML service, database, HTTPS, nightly backups
+make server-check   # check it from outside
+```
+
+This is what a real server runs (`docker-compose.server.yml`), and it works on a laptop too, next to the
+development setup, with its own empty database. The first run makes `.env.server` with a random database
+password and the keys from `.env`. Then:
+
+- **Address:** `SITE_ADDRESS` in `.env.server`. For a real name, Caddy gets a certificate by itself. For
+  `localhost` it signs its own, which browsers warn about. If ports 80 and 443 are taken, change `HTTP_PORT` and
+  `HTTPS_PORT`.
+- **Only Caddy is reachable.** It serves the web app and passes `/api` on, so both share an address. `/health`
+  says whether the API is up.
+- **AI text** uses the OpenRouter key, up to `LLM_DAILY_BUDGET_USD` a day. Set that to 0 to spend nothing.
+- **Memory:** about 2 GB with the full data, so a 4 GB server is enough.
+
+**Backups** go to `backups/` every day and are kept for a week: about 420 MB and 20 seconds each. They hold
+people's data, so treat them like the database. `make server-backup` makes one now, and
+`make server-restore FILE=backups/...` replaces the database with one, in about four minutes. That first backs
+up the current database, keeps accounts deleted since then deleted, and reads the last month's events again.
+
+To fill a new server with the data on the laptop:
+
+```bash
+docker compose exec -T postgres pg_dump -U tangent -Fc -Z zstd:3 --no-owner tangent > backups/laptop.dump
+make server-restore FILE=backups/laptop.dump
+```
+
 ## Tests
 
 ```bash

@@ -163,7 +163,7 @@ safe, cheap deployment, not a launch. The order: 5.5 safety, people's data, one-
 | 5.2 | Terraform: VPC (public subnet), EC2 c7i-flex.large (t4g.medium is not on the Free plan; about $68/month in credits, so stopped when not in use), EBS, S3, IAM, security groups; no ALB/NAT/RDS/EKS/MSK | `terraform apply` from scratch works |
 | 5.3 | Deploy: GHCR images + Docker Compose on EC2, Caddy for TLS, GitHub Actions deploy job | Push to main → deployed |
 | 5.4 | Observability: OpenTelemetry → Grafana Cloud, Sentry for app + API | Traces across API → ML → Postgres |
-| 5.5 🟡 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README **Done before going online:** request limits, daily LLM budget, private ports and status pages. Also account deletion, a privacy page and a daily YouTube refresh. Left: database password and HTTPS with the server setup |
+| 5.5 🟡 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README **Done before going online:** request limits, daily LLM budget, private ports and status pages. Also account deletion, a privacy page and a daily YouTube refresh. `make server` runs the whole site with HTTPS, its own database password, one open service and daily backups. Left: off-server copies of the backups (5.3) |
 | 5.6 | Launch: Waterloo Discords/clubs, r/wikipedia-style communities | 100+ users |
 | 5.7 | Write-up: README with architecture diagram, metrics, demo video, ADRs | Ready to link on the resume |
 
