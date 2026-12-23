@@ -19,7 +19,9 @@ from pathlib import Path
 from . import sources
 from .connector import Connector, Fatal, KafkaSink, PrintSink, run
 
-REPO_ENV = Path(__file__).resolve().parents[3] / ".env"
+# In the Docker image there is no repo around this; settings come from the environment.
+_folders = Path(__file__).resolve().parents
+REPO_ENV = _folders[min(3, len(_folders) - 1)] / ".env"
 
 
 def load_env(path: Path) -> None:

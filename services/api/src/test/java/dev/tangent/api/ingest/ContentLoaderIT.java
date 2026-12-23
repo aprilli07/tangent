@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
 import dev.tangent.api.TestcontainersConfiguration;
+import dev.tangent.api.media.Attachment;
+import dev.tangent.api.media.MediaRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +37,9 @@ class ContentLoaderIT {
 
 	@Autowired
 	ContentLinkWriter links;
+
+	@Autowired
+	MediaRepository media;
 
 	private static final String PAPER = """
 			{"source":"openalex","external_id":"W%s","kind":"paper","title":"Long Short-Term Memory",
@@ -103,6 +110,24 @@ class ContentLoaderIT {
 		return jdbc.queryForList("""
 				SELECT c.title, cc.method FROM content_concepts cc JOIN concepts c ON c.id = cc.concept_id
 				JOIN content_items i ON i.id = cc.content_id WHERE i.external_id = ? ORDER BY c.title""", externalId);
+	}
+
+	@Test
+	void hidesVideosNotConfirmedFor30DaysButNotPapers() {
+		long c = concept("Refreshed (test)");
+		for (String source : List.of("youtube", "openalex")) {
+			String json = PAPER.formatted("900104", "null").replace("openalex", source)
+				.replace("2026-12-14T00:00:00Z", Instant.now().minus(31, ChronoUnit.DAYS).toString());
+			writer.apply(message(json), json);
+			links.apply(new ContentLinkMessage(source, "W900104", List.of(new ContentLinkMessage.Link(c, 0.9, "title"))));
+		}
+		assertThat(media.candidates(List.of(c), 5, 0.5)).extracting(Attachment::source).containsExactly("openalex");
+
+		String confirmed = PAPER.formatted("900104", "null").replace("openalex", "youtube")
+			.replace("2026-12-14T00:00:00Z", Instant.now().toString());
+		writer.apply(message(confirmed), confirmed);
+		assertThat(media.candidates(List.of(c), 5, 0.5)).extracting(Attachment::source)
+			.containsExactlyInAnyOrder("openalex", "youtube");
 	}
 
 	@Test

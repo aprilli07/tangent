@@ -163,7 +163,7 @@ safe, cheap deployment, not a launch. The order: 5.5 safety, people's data, one-
 | 5.2 | Terraform: VPC (public subnet), EC2 c7i-flex.large (t4g.medium is not on the Free plan; about $68/month in credits, so stopped when not in use), EBS, S3, IAM, security groups; no ALB/NAT/RDS/EKS/MSK | `terraform apply` from scratch works |
 | 5.3 | Deploy: GHCR images + Docker Compose on EC2, Caddy for TLS, GitHub Actions deploy job | Push to main → deployed |
 | 5.4 | Observability: OpenTelemetry → Grafana Cloud, Sentry for app + API | Traces across API → ML → Postgres |
-| 5.5 🟡 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README **Done before going online:** request limits, daily LLM budget, private ports and status pages. Left: account deletion, privacy page, database password and HTTPS with the server setup |
+| 5.5 🟡 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README **Done before going online:** request limits, daily LLM budget, private ports and status pages. Also account deletion, a privacy page and a daily YouTube refresh. Left: database password and HTTPS with the server setup |
 | 5.6 | Launch: Waterloo Discords/clubs, r/wikipedia-style communities | 100+ users |
 | 5.7 | Write-up: README with architecture diagram, metrics, demo video, ADRs | Ready to link on the resume |
 
@@ -221,7 +221,7 @@ Never commit keys; never reuse keys from other projects.
 | 8 GB laptop | 200K concepts locally, Docker capped at 4 GB, stop stack when idle (`make down`) |
 | Disk space (~45 GB free) | Keep `pipelines/offline/data` pruned; DuckDB temp capped at 10 GB |
 | Bridge hallucination | Grounded prompt, NO_CONNECTION escape, faithfulness eval, user reports |
-| YouTube quota | List channel uploads instead of searching; own cap of 8K units/day; refresh monthly (30-day storage limit) |
+| YouTube quota | List channel uploads instead of searching; own cap of 8K units/day; a daily job refreshes videos after 20 days, and any past 30 aren't shown (30-day storage limit) |
 | Licensing | Show CC0 / CC BY(-SA) with attribution; embed or link everything else |
 | Cold start | Onboarding swipes + popularity priors + trending trails |
 | Losing the code | Push to GitHub before anything else |

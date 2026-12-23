@@ -52,6 +52,7 @@ public class MediaIndex implements MediaKinds {
 				SELECT DISTINCT cc.concept_id, ci.kind
 				FROM content_concepts cc JOIN content_items ci ON ci.id = cc.content_id
 				WHERE ci.source <> 'wikipedia' AND cc.confidence >= ?
+				  AND (ci.source <> 'youtube' OR ci.refreshed_at > now() - interval '30 days')
 				""", rs -> {
 			int bit = MediaPicker.KINDS.indexOf(rs.getString("kind"));
 			if (bit >= 0) {

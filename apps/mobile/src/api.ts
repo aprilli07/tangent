@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 
-import { authHeader, signedInId } from './auth';
-import { currentOnboarding, deviceId, markOnboarded, ready } from './store';
+import { authHeader, deleteSignIn, signedInId, signOut } from './auth';
+import { currentOnboarding, deviceId, forgetEverything, markOnboarded, ready } from './store';
 
 // On a phone, localhost is the phone itself: `make phone` sets this to the laptop's network name.
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080';
@@ -193,6 +193,18 @@ export async function syncAccount(): Promise<void> {
   } catch {
     // offline: nothing to show, nothing lost
   }
+}
+
+// Deletes the account everywhere: all that Tangent knows, the sign-in, and what is on this device. The
+// sign-in goes after the data, because without it a failed deletion couldn't be tried again.
+export async function deleteAccount(): Promise<void> {
+  const failed = new ApiError("Your account wasn't fully deleted. Check your connection and try again.", true);
+  const headers = await authHeader();
+  if (!headers.Authorization) throw failed;
+  const res = await call('/api/me', { method: 'DELETE', headers });
+  if (!res.ok || !(await deleteSignIn().catch(() => false))) throw failed;
+  await forgetEverything();
+  await signOut();
 }
 
 // Fire-and-forget: a lost analytics event must never break the reading experience. userId is the

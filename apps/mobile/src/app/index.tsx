@@ -314,6 +314,10 @@ export default function Home() {
           <Text style={styles.link} onPress={() => WebBrowser.openBrowserAsync('https://policies.google.com/privacy')}>
             Google Privacy Policy
           </Text>
+          {' · '}
+          <Link href="/privacy" style={styles.link}>
+            Privacy
+          </Link>
         </Text>
       </ScrollView>
     </SafeAreaView>

@@ -29,7 +29,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts
 
 ```bash
 cp .env.example .env              # set WIKIMEDIA_USER_AGENT contact; OPENROUTER_API_KEY when you need bridges
-make up                           # Postgres :5432, Redis :6379, Redpanda :19092, console http://localhost:8088
+make up                           # Postgres :5432, Redis :6379, Redpanda :19092, console http://localhost:8088, daily YouTube refresh
 make topics
 make clickstream                  # ~450 MB download, builds concepts.parquet + edges.parquet
 cd pipelines/offline && uv run python build_clickstream_graph.py --input data/clickstream-enwiki-*.tsv.gz --top-concepts 200000 --load
@@ -128,8 +128,9 @@ independently:
 
 Replaying events is safe. The sink keeps one row per event id, knowledge is worked out from the last
 time each kind of thing happened, and a person counts once per concept, action and hour in trends.
-Events that can't be read are parked on `user.events-dlt`. `make topics` keeps the topic for good, so
-knowledge and trends can be rebuilt from it.
+Events that can't be read are parked on `user.events-dlt`. The topic keeps a month (`make topics` sets
+that), so a replay repairs recent knowledge and trends. `interaction_events` keeps all of them, except
+those of deleted accounts.
 
 ```bash
 make lag             # how far behind each consumer is; as a page: http://localhost:8088/groups
@@ -277,6 +278,7 @@ reader instead of 1.1, "much" is 1.8:
   to the network, so a phone can reach it.
 - **Status pages:** only `/actuator/health`, which says up or down.
 - **Events** sent without signing in can't be filed under someone's account.
+- **Privacy page:** `/privacy` in the app says what is stored. Change it when that changes.
 
 ### Sign-in
 
@@ -289,7 +291,14 @@ events are filed under it, with the device id kept in `props.deviceId`. To set i
    callback URL on Supabase's Google provider page. Paste its ID and secret into that page.
 3. In Supabase, under Authentication → URL Configuration, allow `http://localhost:8081/**`; for a
    phone, also `exp://**` (Expo Go through `make phone`, development only) and `tangent://**` (a build of the app).
-4. Restart the API and the app.
+4. In Supabase's SQL Editor, run [delete_account.sql](infra/supabase/delete_account.sql) once, so people can
+   delete their account.
+5. Restart the API and the app.
+
+**Deleting an account** (`DELETE /api/me`) removes the user, their events and everything worked out from
+them, including events their device sent before signing in, unless someone else signed in on it too. The app
+then removes the sign-in at Supabase and what's on the device. The event log can't delete single events, so
+`deleted_ids` keeps the random ids for 60 days, longer than the log, and a replay skips them.
 
 New API paths need a sign-in unless `SecurityConfig` lists them as open.
 
@@ -324,9 +333,11 @@ music ones, since most widely read topics are people and films. It needs `YOUTUB
 - **Quota:** YouTube allows 100 searches a day but 10,000 units of other calls, so this lists
   channels (2 units per 50 videos) instead of searching. A run stops at 8,000 units a day, counted
   in `services/ingest/.state/youtube-units.json`; re-run the next day to resume.
-- **30 days:** YouTube doesn't allow keeping its data longer without a refresh. Run
-  `make youtube-refresh` at least monthly; it then deletes any video not refreshed in the last
-  30 days.
+- **30 days:** YouTube doesn't allow keeping its data longer without a refresh. The `youtube-refresh`
+  container, started by `make up`, checks videos daily once they are 20 days old, and deletes those that are
+  gone or private. It costs 1 unit per 50 videos, about 2,250 for all of them. The API stores the results, so
+  it must be running (`make api`). A video not confirmed for 30 days isn't shown. `make youtube-refresh` runs
+  it now; `docker compose logs youtube-refresh` shows what it did.
 - **Coverage:** `make video-coverage` reports how many of the top 2,000 concepts a video title names:
   62% with the current 112K videos.
 
