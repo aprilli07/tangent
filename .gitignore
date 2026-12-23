@@ -25,3 +25,9 @@ evals/**/labels-*-to-fill.csv
 # The server: its settings and backups
 .env.server*
 backups/
+
+# AWS: your settings and Terraform's working files
+infra/aws/terraform.tfvars
+.terraform/
+*.tfstate*
+*.tfplan
