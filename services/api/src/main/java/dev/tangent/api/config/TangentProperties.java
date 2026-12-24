@@ -31,10 +31,12 @@ public record TangentProperties(String mlBaseUrl, String supabaseUrl, Topics top
 	 *        serves them while it loads, and always when this is false
 	 * @param noveltyWeight cost of a step the signed-in person surely knows, in nats of click
 	 *        probability; scaled down for ones they may know. 0 gives everyone the same trails
+	 * @param similarNeighbors topics close in meaning looked up around each one a person knows, to suggest what's
+	 *        next; 0 follows only the graph's links
 	 * @param nightlyPool make the start screen's trails every night (default true)
 	 */
 	public record Trails(int beamWidth, int maxNeighbors, TrailScoring scoring, Boolean inMemory, double noveltyWeight,
-			Boolean nightlyPool, Media media) {
+			int similarNeighbors, Boolean nightlyPool, Media media) {
 
 		public Trails {
 			if (scoring == null) {

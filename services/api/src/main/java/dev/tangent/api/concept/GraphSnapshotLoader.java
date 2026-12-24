@@ -86,7 +86,20 @@ public class GraphSnapshotLoader implements HealthIndicator {
 				state = "failed: " + e.getMessage();
 				log.error("Loading the in-memory graph failed; trails keep using Postgres", e);
 			}
+			warmIndex();
 		});
+	}
+
+	/** Reads the vector index into the system's file cache: cold, the first person's start screen took seconds longer. */
+	void warmIndex() {
+		long start = System.nanoTime();
+		try {
+			Long pages = jdbc.queryForObject("SELECT pg_prewarm('concepts_embedding_hnsw', 'read')", Long.class);
+			log.info("Vector index: {} MB read in {} ms", pages * 8 / 1024, (System.nanoTime() - start) / 1_000_000);
+		}
+		catch (RuntimeException e) {
+			log.warn("Couldn't read the vector index ahead of time; the first searches will be slower", e);
+		}
 	}
 
 	/** Builds a new snapshot from Postgres and swaps it in. Blocking; safe to call while serving. */

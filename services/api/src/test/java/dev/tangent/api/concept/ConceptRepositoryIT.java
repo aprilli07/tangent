@@ -117,7 +117,7 @@ class ConceptRepositoryIT {
 	void similarReturnsNearestUsableConceptsByMeaning() {
 		long seed = embedded("Similar Seed", null, vec(0, 1, 0.0));
 		long close = embedded("Similar Close", null, vec(0, 1, 0.1));
-		long far = embedded("Similar Far", null, vec(1, 0, 0.0));
+		long far = embedded("Similar Far", null, vec(1, 0, 0.3));
 		embedded("Similar Twin But Excluded", "list", vec(0, 1, 0.0));
 		concept("Similar Not Embedded", null, 1, 1, 1);
 
@@ -127,6 +127,20 @@ class ConceptRepositoryIT {
 		assertThat(result).extracting(SimilarConcept::title)
 			.doesNotContain("Similar Twin But Excluded", "Similar Not Embedded");
 		assertThat(result.get(0).similarity()).isGreaterThan(0.95).isGreaterThan(result.get(1).similarity());
+	}
+
+	@Test
+	void similarToSearchesAroundSeveralConceptsAtOnce() {
+		long a = embedded("Around A", null, vec(40, 41, 0.0));
+		long nearA = embedded("Around A Near", null, vec(40, 41, 0.1));
+		long b = embedded("Around B", null, vec(42, 43, 0.0));
+		long nearB = embedded("Around B Near", null, vec(42, 43, 0.1));
+		embedded("Around B Twin But Excluded", "list", vec(42, 43, 0.0));
+		long bare = concept("Around Bare", null, 1, 1, 1);
+
+		assertThat(repo.similarTo(java.util.List.of(a, b, bare), 1)).isEqualTo(
+				java.util.Map.of(a, java.util.List.of(nearA), b, java.util.List.of(nearB)));
+		assertThat(repo.similarTo(java.util.List.of(), 5)).isEmpty();
 	}
 
 	@Test
@@ -175,6 +189,7 @@ class ConceptRepositoryIT {
 		edge(c, a, 1.0);
 
 		var memory = snapshots.reload();
+		assertThat(jdbc.queryForObject("SELECT pg_prewarm('concepts_embedding_hnsw', 'read')", Long.class)).isPositive();
 
 		var ids = jdbc.queryForList("SELECT id FROM concepts WHERE excluded_reason IS NULL", Long.class);
 		for (long id : ids) {

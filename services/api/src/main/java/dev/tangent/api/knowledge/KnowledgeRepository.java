@@ -75,6 +75,13 @@ public class KnowledgeRepository {
 		return out;
 	}
 
+	/** The concepts they most recently showed they know at least a little, latest first. */
+	public List<Long> latestKnown(UUID user, int limit) {
+		return jdbc.queryForList("""
+				SELECT concept_id FROM user_concept_knowledge WHERE user_id = ? AND p_known > ?::real
+				ORDER BY updated_at DESC, concept_id LIMIT ?""", Long.class, user, KnowledgeModel.PRIOR, limit);
+	}
+
 	/** Changes whenever {@link #direct} may have. */
 	public String version(UUID user) {
 		return jdbc.queryForObject(

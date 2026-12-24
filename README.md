@@ -188,7 +188,14 @@ numbers are judgement calls until there are enough people to fit them to.
 - **By association:** some of that carries over to linked concepts with similar summaries, up to 0.53.
   These estimates are worked out per request and not stored.
 - **Frontier** (`GET /api/me/frontier`): concepts they probably don't know, next to ones they do, but not
-  nearly the same thing.
+  nearly the same thing. They come from two places: links in the graph, and a vector search (pgvector, HNSW)
+  for the 30 concepts closest in meaning to each of the last 20 they know something about. Ones found only by
+  meaning count for less, because some just share a word (Alonzo Church, George Church).
+
+Vector search, measured on a laptop with 193K embeddings: 97% of what an exact search finds (recall@30, 40 random
+concepts), in 10 ms instead of 178 ms each, both on one core. For 500 random concepts, it raised the median number of possible next
+topics from 7 to 34, and the concepts with fewer than 3 dropped from 90 to 1. Whether readers prefer
+them isn't known yet: that takes readers.
 
 For someone signed in, trails cost extra for steps they may already know (`trails.novelty-weight`).
 Signed out, everyone gets the same trail.
@@ -204,7 +211,8 @@ make knowledge   # per account: knowledge, frontier, start screen, and trails wi
 - **Overnight** (`TrailPool`): a trail from each of the 255 onboarding topics. The API checks every minute
   whether today's pool exists, and a day starts at 3 am, so a laptop that was asleep catches up. Signed-out
   readers get a daily selection of 10, spread over interests.
-- **Signed in** (`FeedService`): up to 5 new trails from their frontier, up to 5 from the pool that match their
+- **Signed in** (`FeedService`): up to 5 new trails from their frontier (2 of them found by meaning, "Similar to
+  ..."), up to 5 from the pool that match their
   interests, then the daily selection. Topics they have already read or know are left out. It is made
   again on the first request after their knowledge, their interests or the day changes.
 - The same steps always get the same trail id, so nightly runs don't fill the database.

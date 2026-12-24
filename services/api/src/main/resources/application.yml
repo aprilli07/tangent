@@ -70,6 +70,7 @@ tangent:
     beam-width: 6
     max-neighbors: 30
     novelty-weight: 2     # cost of a step the signed-in person already knows; see KnowledgeModel
+    similar-neighbors: 30 # topics close in meaning (HNSW) around each known one, for what's next; 0: only linked ones
     nightly-pool: true    # make the start screen's trails every night; see TrailPool
     media:                # items attached to steps; see TangentProperties.Media
       min-kinds: 2

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -12,7 +13,6 @@ import java.util.Set;
 
 import dev.tangent.api.trail.ConceptFeatures;
 import dev.tangent.api.trail.ConceptGraph;
-import dev.tangent.api.trail.Edge;
 
 /**
  * How likely a person is to know a concept ({@code p_known}). Pure functions: the numbers are
@@ -83,8 +83,12 @@ public final class KnowledgeModel {
 
 	/** {@code direct}, plus an estimate for every concept linked from one of those. */
 	public static Map<Long, Double> spread(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features) {
+		return spread(direct, links(direct, graph, features, Map.of()));
+	}
+
+	private static Map<Long, Double> spread(Map<Long, Double> direct, List<Link> links) {
 		Map<Long, Double> shift = new HashMap<>();
-		for (Link l : links(direct, graph, features)) {
+		for (Link l : links) {
 			if (!direct.containsKey(l.to)) {
 				shift.merge(l.to, PASS_ON * l.closeness * (logit(direct.get(l.from)) - logit(PRIOR)), Double::sum);
 			}
@@ -96,9 +100,10 @@ public final class KnowledgeModel {
 
 	/**
 	 * @param because the concept they know that leads here most directly
+	 * @param byMeaning no reader's click or fact leads from {@code because} to here, only a similar summary
 	 * @param score how well it follows from what they know, times how likely it is to be new
 	 */
-	public record Next(long conceptId, long because, double pKnown, double score) {
+	public record Next(long conceptId, long because, boolean byMeaning, double pKnown, double score) {
 	}
 
 	/**
@@ -106,14 +111,21 @@ public final class KnowledgeModel {
 	 * (Antarctica, Antarctic) is no step forward, so a middling distance is best. Ones they said are new
 	 * to them qualify; ones they have already come across here don't. Each further pick that follows from the same
 	 * concept counts for less, so one favourite doesn't fill the list.
+	 *
+	 * @param similar for some of those they know, concepts close in meaning, whether or not the graph links them
 	 */
-	public static List<Next> frontier(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features, int limit) {
-		Map<Long, Double> estimates = spread(direct, graph, features);
+	public static List<Next> frontier(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features,
+			Map<Long, List<Long>> similar, int limit) {
+		List<Link> links = links(direct, graph, features, similar);
+		Map<Long, Double> estimates = spread(direct, links);
 		Map<Long, Double> unsupported = new HashMap<>(); // product of (1 - support) over the known neighbours
 		Map<Long, Link> strongest = new HashMap<>();
 		Map<Long, Double> strongestSupport = new HashMap<>();
-		for (Link l : links(direct, graph, features)) {
+		for (Link l : links) {
 			double support = 4 * l.closeness * (1 - l.closeness) * beyondPrior(direct.get(l.from));
+			if (l.byMeaning) {
+				support *= l.closeness; // nothing else vouches for it, and at a distance many only share a word
+			}
 			if (support <= 0 || direct.getOrDefault(l.to, 0.0) >= PRIOR) {
 				continue;
 			}
@@ -126,7 +138,7 @@ public final class KnowledgeModel {
 		List<Next> left = new ArrayList<>();
 		unsupported.forEach((id, u) -> {
 			double p = estimates.get(id);
-			left.add(new Next(id, strongest.get(id).from, p, (1 - u) * (1 - p)));
+			left.add(new Next(id, strongest.get(id).from, strongest.get(id).byMeaning, p, (1 - u) * (1 - p)));
 		});
 		List<Next> out = new ArrayList<>();
 		Map<Long, Integer> used = new HashMap<>();
@@ -147,31 +159,34 @@ public final class KnowledgeModel {
 		return Math.max(0, (p - PRIOR) / (1 - PRIOR));
 	}
 
-	private record Link(long from, long to, double closeness) {
+	private record Link(long from, long to, double closeness, boolean byMeaning) {
 	}
 
-	private static List<Link> links(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features) {
-		Map<Long, List<Edge>> edges = new HashMap<>();
+	private static List<Link> links(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features,
+			Map<Long, List<Long>> similar) {
+		Map<Long, Map<Long, Boolean>> targets = new HashMap<>(); // from -> to -> only by meaning
 		Set<Long> ids = new HashSet<>(direct.keySet());
 		for (long id : direct.keySet()) {
-			List<Edge> out = graph.neighbors(id, NEIGHBORS);
-			edges.put(id, out);
-			out.forEach(e -> ids.add(e.dst()));
+			Map<Long, Boolean> out = new LinkedHashMap<>();
+			graph.neighbors(id, NEIGHBORS).forEach(e -> out.put(e.dst(), false));
+			similar.getOrDefault(id, List.of()).forEach(to -> out.putIfAbsent(to, true));
+			targets.put(id, out);
+			ids.addAll(out.keySet());
 		}
 		var f = features.features(ids);
 		List<Link> links = new ArrayList<>();
-		edges.forEach((from, out) -> {
+		targets.forEach((from, out) -> {
 			var a = f.get(from);
-			for (Edge e : out) {
-				var b = f.get(e.dst());
-				if (e.dst() == from || a == null || b == null || a.vector() == null || b.vector() == null) {
-					continue;
+			out.forEach((to, byMeaning) -> {
+				var b = f.get(to);
+				if (to.equals(from) || a == null || b == null || a.vector() == null || b.vector() == null) {
+					return;
 				}
 				double closeness = Math.clamp((dot(a.vector(), b.vector()) - UNRELATED) / (SAME - UNRELATED), 0, 1);
 				if (closeness > 0) {
-					links.add(new Link(from, e.dst(), closeness));
+					links.add(new Link(from, to, closeness, byMeaning));
 				}
-			}
+			});
 		});
 		return links;
 	}
