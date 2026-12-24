@@ -23,13 +23,15 @@ public class KnowledgeService {
 	private final KnowledgeRepository knowledge;
 	private final ConceptRepository concepts;
 	private final GraphSnapshotLoader snapshots;
+	private final NextClickClient nextClick;
 	private final int similarEach;
 
-	public KnowledgeService(KnowledgeRepository knowledge, ConceptRepository concepts, GraphSnapshotLoader snapshots,
-			TangentProperties props) {
+	KnowledgeService(KnowledgeRepository knowledge, ConceptRepository concepts, GraphSnapshotLoader snapshots,
+			NextClickClient nextClick, TangentProperties props) {
 		this.knowledge = knowledge;
 		this.concepts = concepts;
 		this.snapshots = snapshots;
+		this.nextClick = nextClick;
 		this.similarEach = props.trails().similarNeighbors();
 	}
 
@@ -63,15 +65,18 @@ public class KnowledgeService {
 
 	/**
 	 * Concepts that are probably new to this person, next to ones they know: linked in the graph, or close
-	 * in meaning to one of the last {@link #LOOK_AROUND}. Empty until we know some.
+	 * in meaning to one of the last {@link #LOOK_AROUND} and, of those, likely to be clicked by readers. Empty
+	 * until we know some.
 	 */
 	public List<Suggestion> frontier(UUID user, int limit) {
 		var direct = knowledge.direct(user);
-		var similar = similarEach == 0 ? Map.<Long, List<Long>>of()
+		var near = similarEach == 0 ? Map.<Long, List<Long>>of()
 				: concepts.similarTo(knowledge.latestKnown(user, LOOK_AROUND), similarEach);
+		var ranked = nextClick.order(near);
+		var similar = ranked.orElse(near);
 		var next = snapshots.current()
-			.map(g -> KnowledgeModel.frontier(direct, g, g, similar, limit))
-			.orElseGet(() -> KnowledgeModel.frontier(direct, concepts, concepts, similar, limit));
+			.map(g -> KnowledgeModel.frontier(direct, g, g, similar, ranked.isPresent(), limit))
+			.orElseGet(() -> KnowledgeModel.frontier(direct, concepts, concepts, similar, ranked.isPresent(), limit));
 		var ids = next.stream().flatMap(n -> Stream.of(n.conceptId(), n.because())).distinct().toList();
 		var byId = concepts.findAllById(ids).stream().collect(Collectors.toMap(Concept::id, c -> c));
 		return next.stream()

@@ -1,0 +1,52 @@
+{
+  "train_topics": 14655,
+  "tune_topics": 2586,
+  "test_topics": 4349,
+  "test_topics_nobody_clicked_from": 651,
+  "clicked_share_of_candidates": 0.1577067525101556,
+  "trees": 93,
+  "ndcg10": 0.790208353370442,
+  "rules": {
+    "closest in meaning": {
+      "ndcg10": 0.6106661451131845,
+      "gain_low": 0.1719413521836305,
+      "gain_high": 0.18725248015705243,
+      "first_pick_clicked": 0.6681995861117498
+    },
+    "most popular": {
+      "ndcg10": 0.30671947046777953,
+      "gain_low": 0.47356048045816107,
+      "gain_high": 0.49331181022947507,
+      "first_pick_clicked": 0.297769602207404
+    },
+    "the API's rule": {
+      "ndcg10": 0.36823858848309016,
+      "gain_low": 0.4122580724004426,
+      "gain_high": 0.4322527004746614,
+      "first_pick_clicked": 0.3518050126465854
+    },
+    "mentioned in the summary, then closest": {
+      "ndcg10": 0.7488774146033962,
+      "gain_low": 0.03724333289783508,
+      "gain_high": 0.0455512082401168,
+      "first_pick_clicked": 0.8231777420096574
+    }
+  },
+  "first_pick_clicked": 0.8710048286962521,
+  "wins": true,
+  "uses": {
+    "in_source": 0.483,
+    "similarity_gap": 0.186,
+    "fact_from": 0.103,
+    "fact_to": 0.082,
+    "similarity": 0.06,
+    "in_candidate": 0.056,
+    "direct": 0.013,
+    "direct_ratio": 0.009,
+    "shared_words": 0.007,
+    "summary_length": 0.001,
+    "same_category": 0.001
+  },
+  "before": "clickstream-enwiki-2026-10.tsv.gz",
+  "after": "clickstream-enwiki-2026-11.tsv.gz"
+}

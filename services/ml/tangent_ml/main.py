@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from .bridges import BridgeService, LlmUnavailable, OpenRouter, PostgresBridgeStore, UnknownConcept
 from .budget import DailyBudget
 from .judge import JUDGE_MODEL, make_checker
+from .next_click.serve import NextClick
 from .ranker.serve import RankerStore, UnknownRanker
 from .settings import settings
 
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
     checker = make_checker(llm) if settings.judge_bridges else None
     app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm, checker, JUDGE_MODEL)
     app.state.rankers = RankerStore(app.state.pool)
+    app.state.next_click = NextClick(app.state.pool)
     yield
     await app.state.pool.close()
     await app.state.http.aclose()
@@ -106,6 +108,22 @@ async def rank(req: RankRequest) -> dict[str, list[float]]:
         return {"scores": await app.state.rankers.score(req.model, req.rows)}
     except UnknownRanker as e:
         raise HTTPException(404, str(e)) from e
+
+
+class Around(BaseModel):
+    source: int
+    candidates: list[int] = Field(min_length=1, max_length=50)
+
+
+class NextClicksRequest(BaseModel):
+    lists: list[Around] = Field(min_length=1, max_length=20)
+
+
+@app.post("/next-clicks")
+async def next_clicks(req: NextClicksRequest) -> dict[str, list[Around]]:
+    """The candidates around each topic, the ones readers would most likely click next first."""
+    ordered = await app.state.next_click.order({a.source: a.candidates for a in req.lists})
+    return {"lists": [Around(source=s, candidates=c) for s, c in ordered.items()]}
 
 
 @app.get("/bridges/stats")
