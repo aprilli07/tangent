@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore aws-plan aws-apply aws-settings aws-github aws-on aws-off aws-status aws-logs aws-shell aws-copy-data aws-restore aws-backup-download aws-destroy
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker next-click ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore aws-plan aws-apply aws-settings aws-github aws-on aws-off aws-status aws-logs aws-shell aws-copy-data aws-restore aws-backup-download aws-destroy
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088) and the daily YouTube refresh
 	docker compose up -d --build postgres redis redpanda redpanda-console youtube-refresh
@@ -41,6 +41,11 @@ knowledge:     ## What we think each account knows, what's next for them, their 
 
 ranker:        ## Train the trail ranker on what people did and compare it with the hand-written order (USE=1 switches it on if it wins)
 	cd services/ml && uv run python -m tangent_ml.ranker.train $(if $(USE),--use)
+
+next-click:    ## Train the ranker of similar topics on Wikipedia's clicks: MONTH=2026-10 to learn from, NEXT=2026-11 to test on (SAVE=1 keeps it if it wins)
+	@cd pipelines/offline && uv run python -c "from build_clickstream_graph import download; download('$(MONTH)'); download('$(NEXT)')"
+	@cd services/ml && uv run python -m tangent_ml.next_click.train $(if $(SAVE),--save) \
+	  --before ../../pipelines/offline/data/clickstream-enwiki-$(MONTH).tsv.gz --after ../../pipelines/offline/data/clickstream-enwiki-$(NEXT).tsv.gz
 
 ranker-off:    ## Back to the hand-written order
 	cd services/ml && uv run python -m tangent_ml.ranker.train --off

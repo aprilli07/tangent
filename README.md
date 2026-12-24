@@ -204,6 +204,33 @@ Signed out, everyone gets the same trail.
 make knowledge   # per account: knowledge, frontier, start screen, and trails with and without the novelty cost
 ```
 
+### Which similar topic comes next
+
+A vector search finds topics close in meaning, but can't tell a good next step from one that shares a word. A LightGBM
+ranker (LambdaMART, `services/ml/tangent_ml/next_click`) orders them by what Wikipedia's readers click. It was trained on
+[clickstream](https://dumps.wikimedia.org/other/clickstream/) for October 2026, and tested on November's, on 4,349
+topics it was not trained on. Each has 30 candidates: its nearest topics by meaning.
+
+| Order | NDCG@10 | First one was clicked by readers |
+|---|---|---|
+| Closest in meaning | 0.611 | 67% |
+| Most popular | 0.307 | 30% |
+| Mentioned in either summary, then closest | 0.749 | 82% |
+| **Ranker** | **0.790** | **87%** |
+
+The gain over the best simple rule is 0.037 to 0.046 (95% interval). Topics that nobody clicked a candidate from (13%) say
+nothing about order and are left out. The ranker never sees clicks between articles, only the two summaries, Wikidata facts,
+direct visits and similarity.
+
+It learned what readers in general do, not what one person likes; that part comes from the knowledge above. In the app it only
+orders topics found by meaning (`POST /next-clicks`, 600 candidates in about 50 ms). Those are mostly ones readers
+do **not** often go to from there, so the table doesn't measure how good the suggestions are. If the ML service is
+down, only closeness counts.
+
+```bash
+make next-click MONTH=2026-10 NEXT=2026-11   # train and compare (two ~450 MB downloads); SAVE=1 keeps it if it beats every rule
+```
+
 ### The start screen's trails
 
 `GET /api/feed` returns up to 10 ready-made trails as JSON from Redis.

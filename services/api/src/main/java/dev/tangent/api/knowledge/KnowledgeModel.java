@@ -113,9 +113,11 @@ public final class KnowledgeModel {
 	 * concept counts for less, so one favourite doesn't fill the list.
 	 *
 	 * @param similar for some of those they know, concepts close in meaning, whether or not the graph links them
+	 * @param ranked whether each list in {@code similar} has the ones readers likely go on to first; if not, only
+	 *        how close they are counts
 	 */
 	public static List<Next> frontier(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features,
-			Map<Long, List<Long>> similar, int limit) {
+			Map<Long, List<Long>> similar, boolean ranked, int limit) {
 		List<Link> links = links(direct, graph, features, similar);
 		Map<Long, Double> estimates = spread(direct, links);
 		Map<Long, Double> unsupported = new HashMap<>(); // product of (1 - support) over the known neighbours
@@ -124,7 +126,9 @@ public final class KnowledgeModel {
 		for (Link l : links) {
 			double support = 4 * l.closeness * (1 - l.closeness) * beyondPrior(direct.get(l.from));
 			if (l.byMeaning) {
-				support *= l.closeness; // nothing else vouches for it, and at a distance many only share a word
+				// Nothing links them, and at a distance many only share a word.
+				// The ranker orders one topic's list, so the first of a poor list is no better than its closeness.
+				support *= l.closeness * (ranked ? l.likely : 1);
 			}
 			if (support <= 0 || direct.getOrDefault(l.to, 0.0) >= PRIOR) {
 				continue;
@@ -141,15 +145,17 @@ public final class KnowledgeModel {
 			left.add(new Next(id, strongest.get(id).from, strongest.get(id).byMeaning, p, (1 - u) * (1 - p)));
 		});
 		List<Next> out = new ArrayList<>();
-		Map<Long, Integer> used = new HashMap<>();
+		// Counted apart for each kind: otherwise the linked ones, which score higher, leave the similar ones only
+		// the concepts that lead nowhere much.
+		Map<Boolean, Map<Long, Integer>> used = Map.of(true, new HashMap<>(), false, new HashMap<>());
 		Comparator<Next> best = Comparator
-			.comparingDouble((Next n) -> n.score * Math.pow(0.6, used.getOrDefault(n.because, 0)))
+			.comparingDouble((Next n) -> n.score * Math.pow(0.6, used.get(n.byMeaning).getOrDefault(n.because, 0)))
 			.thenComparing(Comparator.comparingLong(Next::conceptId).reversed()); // ties: always the same order
 		while (out.size() < limit && !left.isEmpty()) {
 			Next next = left.stream().max(best).get();
 			left.remove(next);
 			out.add(next);
-			used.merge(next.because, 1, Integer::sum);
+			used.get(next.byMeaning).merge(next.because, 1, Integer::sum);
 		}
 		return out;
 	}
@@ -159,17 +165,21 @@ public final class KnowledgeModel {
 		return Math.max(0, (p - PRIOR) / (1 - PRIOR));
 	}
 
-	private record Link(long from, long to, double closeness, boolean byMeaning) {
+	/** @param likely from 1 for the first in its list of similar ones, towards 0 for the last */
+	private record Link(long from, long to, double closeness, boolean byMeaning, double likely) {
 	}
 
 	private static List<Link> links(Map<Long, Double> direct, ConceptGraph graph, ConceptFeatures features,
 			Map<Long, List<Long>> similar) {
-		Map<Long, Map<Long, Boolean>> targets = new HashMap<>(); // from -> to -> only by meaning
+		Map<Long, Map<Long, Integer>> targets = new HashMap<>(); // from -> to -> place among the similar, or -1 if linked
 		Set<Long> ids = new HashSet<>(direct.keySet());
 		for (long id : direct.keySet()) {
-			Map<Long, Boolean> out = new LinkedHashMap<>();
-			graph.neighbors(id, NEIGHBORS).forEach(e -> out.put(e.dst(), false));
-			similar.getOrDefault(id, List.of()).forEach(to -> out.putIfAbsent(to, true));
+			Map<Long, Integer> out = new LinkedHashMap<>();
+			graph.neighbors(id, NEIGHBORS).forEach(e -> out.put(e.dst(), -1));
+			var near = similar.getOrDefault(id, List.of());
+			for (int i = 0; i < near.size(); i++) {
+				out.putIfAbsent(near.get(i), i);
+			}
 			targets.put(id, out);
 			ids.addAll(out.keySet());
 		}
@@ -177,14 +187,15 @@ public final class KnowledgeModel {
 		List<Link> links = new ArrayList<>();
 		targets.forEach((from, out) -> {
 			var a = f.get(from);
-			out.forEach((to, byMeaning) -> {
+			out.forEach((to, place) -> {
 				var b = f.get(to);
 				if (to.equals(from) || a == null || b == null || a.vector() == null || b.vector() == null) {
 					return;
 				}
 				double closeness = Math.clamp((dot(a.vector(), b.vector()) - UNRELATED) / (SAME - UNRELATED), 0, 1);
 				if (closeness > 0) {
-					links.add(new Link(from, to, closeness, byMeaning));
+					links.add(new Link(from, to, closeness, place >= 0,
+							place < 0 ? 1 : 1 - place / (double) similar.get(from).size()));
 				}
 			});
 		});
