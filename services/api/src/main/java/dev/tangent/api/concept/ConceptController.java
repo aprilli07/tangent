@@ -26,7 +26,7 @@ public class ConceptController {
 	}
 
 	@GetMapping("/search")
-	public List<Concept> search(@RequestParam @NotBlank String q,
+	public List<SearchResult> search(@RequestParam @NotBlank String q,
 			@RequestParam(defaultValue = "10") @Min(1) @Max(50) int limit) {
 		return concepts.search(q, limit);
 	}

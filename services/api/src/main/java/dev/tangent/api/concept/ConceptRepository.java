@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -13,61 +14,79 @@ import dev.tangent.api.trail.ConceptFeatures;
 import dev.tangent.api.trail.Edge;
 import dev.tangent.api.trail.VectorMath;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 
+	private static final double EXACT_NAME = 2;
+	private static final double NAME_START = 0.1;
+
 	private final JdbcTemplate jdbc;
+	private final JdbcClient named;
 
 	public ConceptRepository(JdbcTemplate jdbc) {
 		this.jdbc = jdbc;
+		this.named = JdbcClient.create(jdbc);
 	}
 
 	/**
-	 * Fuzzy title search (pg_trgm) over usable concepts. Among close matches, rank by clicks within
-	 * Wikipedia (in + onward), which tracks curiosity; raw visits reward search misfires like ".xxx".
+	 * Search-as-you-type over titles and other names ("WW2" for World War II), whatever the case. The exact title
+	 * or its singular comes first, then whatever starts with the query, most clicked-through first (Wikipedia link
+	 * clicks in and out: curiosity, not raw visits). There an exact other name counts {@link #EXACT_NAME} times and
+	 * the start of one {@link #NAME_START}, so nicknames don't crowd out titles. Only if that leaves room: fuzzy
+	 * matches (typos, plurals) by similarity, with a nudge toward the same popularity.
 	 */
-	/**
-	 * Titles for search-as-you-type: case-insensitive prefix matches, most clicked-through first (Wikipedia
-	 * link clicks in and out: curiosity, not raw visits), then fuzzy matches (typos, plurals: "dogs" finds
-	 * Dog) ranked by similarity with a nudge toward the same popularity. An exact title, or its singular,
-	 * comes first.
-	 */
-	public List<Concept> search(String query, int limit) {
+	public List<SearchResult> search(String query, int limit) {
 		String q = query.strip();
-		String prefix = q.toLowerCase(java.util.Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%")
-			.replace("_", "\\_") + "%";
-		String lower = q.toLowerCase(java.util.Locale.ROOT);
+		String lower = q.toLowerCase(Locale.ROOT);
+		String prefix = lower.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
 		String singular = lower.endsWith("s") ? lower.substring(0, lower.length() - 1) : lower;
 		// fuzzy matching on one to three letters is slow and matches almost anything
 		int fuzzyLimit = q.length() >= 4 ? limit : 0;
-		return jdbc.query("""
-				WITH exact AS (
-				    SELECT id, -1 AS tier, 0::float8 AS rank FROM concepts
-				    WHERE lower(title) IN (?, ?) AND excluded_reason IS NULL
-				), prefix AS (
-				    SELECT id, 0 AS tier, (coalesce(in_link_30d, 0) + coalesce(out_link_30d, 0))::float8 AS rank
-				    FROM concepts WHERE lower(title) LIKE ? AND excluded_reason IS NULL
-				    ORDER BY rank DESC, pageviews_30d DESC NULLS LAST LIMIT ?
-				), fuzzy AS (
-				    SELECT id, 1 AS tier, similarity(title, ?)
-				        + 0.05 * ln(1 + coalesce(in_link_30d, 0) + coalesce(out_link_30d, 0)) AS rank
-				    FROM concepts WHERE title % ? AND excluded_reason IS NULL
-				    ORDER BY rank DESC LIMIT ?
+		return named.sql("""
+				WITH usable AS NOT MATERIALIZED (
+				    SELECT id, title, coalesce(in_link_30d, 0) + coalesce(out_link_30d, 0)::float8 AS clicks
+				    FROM concepts WHERE excluded_reason IS NULL
+				), starts AS MATERIALIZED (
+				    SELECT id, 0 AS tier, clicks AS rank, NULL AS name FROM usable WHERE lower(title) IN (:lower, :singular)
+				    UNION ALL
+				    (SELECT id, 1, clicks, NULL FROM usable WHERE lower(title) LIKE :prefix ORDER BY clicks DESC LIMIT :limit)
+				    UNION ALL
+				    (SELECT id, 1, clicks * :exactName, alias FROM usable JOIN concept_aliases ON concept_id = id
+				     WHERE lower(alias) IN (:lower, :singular) ORDER BY clicks DESC LIMIT :limit)
+				    UNION ALL
+				    (SELECT id, 1, clicks * :nameStart, alias FROM usable JOIN concept_aliases ON concept_id = id
+				     WHERE lower(alias) LIKE :prefix ORDER BY clicks DESC LIMIT :limit)
+				), room AS MATERIALIZED (
+				    SELECT count(DISTINCT id) < :limit AS left_over FROM starts
+				), matches AS (
+				    SELECT * FROM starts
+				    UNION ALL
+				    (SELECT id, 2, similarity(title, :q) + 0.05 * ln(1 + clicks) AS rank, NULL
+				     FROM usable WHERE (SELECT left_over FROM room) AND title % :q ORDER BY rank DESC LIMIT :fuzzyLimit)
+				    UNION ALL
+				    (SELECT id, 2, similarity(alias, :q) + 0.05 * ln(1 + clicks) - 0.1 AS rank, alias
+				     FROM usable JOIN concept_aliases ON concept_id = id
+				     WHERE (SELECT left_over FROM room) AND alias % :q ORDER BY rank DESC LIMIT :fuzzyLimit)
 				), best AS (
-				    SELECT DISTINCT ON (id) id, tier, rank
-				    FROM (SELECT * FROM exact UNION ALL SELECT * FROM prefix UNION ALL SELECT * FROM fuzzy) m
-				    ORDER BY id, tier
+				    SELECT DISTINCT ON (id) id, tier, rank, name FROM matches ORDER BY id, tier, rank DESC, name NULLS FIRST
 				)
-				SELECT c.id, c.qid, c.title, c.summary, c.thumbnail_url, c.pageviews_30d
+				SELECT c.id, c.qid, c.title, c.summary, c.thumbnail_url, c.pageviews_30d,
+				       CASE WHEN lower(c.title) NOT LIKE :prefix AND lower(best.name) <> lower(c.title) THEN best.name END
+				           AS other_name
 				FROM best JOIN concepts c USING (id)
 				ORDER BY best.tier, best.rank DESC
-				LIMIT ?
-				""", Concept.ROW_MAPPER, lower, singular, prefix, limit, q, q, fuzzyLimit, limit);
+				LIMIT :limit
+				""")
+			.param("lower", lower).param("singular", singular).param("prefix", prefix).param("q", q)
+			.param("exactName", EXACT_NAME).param("nameStart", NAME_START)
+			.param("limit", limit).param("fuzzyLimit", fuzzyLimit)
+			.query((rs, i) -> new SearchResult(Concept.ROW_MAPPER.mapRow(rs, i), rs.getString("other_name")))
+			.list();
 	}
-
 
 	/** A usable concept by exact title; excluded ones (lists, dates, no summary) are not found. */
 	public Optional<Concept> findByTitle(String title) {

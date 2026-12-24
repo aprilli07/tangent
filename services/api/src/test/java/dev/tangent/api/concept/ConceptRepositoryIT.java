@@ -3,6 +3,7 @@ package dev.tangent.api.concept;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -92,7 +93,7 @@ class ConceptRepositoryIT {
 		concept("Zebrafish Beta", null, 50, 50, 900_000); // same similarity; many visits, little curiosity
 		concept("Zebrafish Gamma", "date", 0, 0, 5_000_000);
 
-		assertThat(repo.search("Zebrafish", 10)).extracting(Concept::title)
+		assertThat(repo.search("Zebrafish", 10)).extracting(r -> r.concept().title())
 			.containsExactly("Zebrafish Alfa", "Zebrafish Beta");
 		assertThat(repo.findByTitle("Zebrafish Gamma")).isEmpty();
 		assertThat(repo.findByTitle("Zebrafish Alfa")).isPresent();
@@ -105,12 +106,31 @@ class ConceptRepositoryIT {
 		concept("Quokkafish 100%_off", null, 1, 1, 1);
 		concept("Small Quokkafish", null, 1, 1, 1);
 
-		assertThat(repo.search("quokkaf", 10)).extracting(Concept::title).startsWith("Quokkafish", "Quokkafish Grand");
-		assertThat(repo.search("quokkafishes", 10)).extracting(Concept::title).contains("Quokkafish");
-		assertThat(repo.search("QUOKKAFISHs", 10)).extracting(Concept::title).first().isEqualTo("Quokkafish");
+		assertThat(repo.search("quokkaf", 10)).extracting(r -> r.concept().title()).startsWith("Quokkafish", "Quokkafish Grand");
+		assertThat(repo.search("quokkafishes", 10)).extracting(r -> r.concept().title()).contains("Quokkafish");
+		assertThat(repo.search("QUOKKAFISHs", 10)).extracting(r -> r.concept().title()).first().isEqualTo("Quokkafish");
 		// LIKE wildcards in what the user typed are literal
-		assertThat(repo.search("quokkafish 100%_", 10)).extracting(Concept::title).first()
+		assertThat(repo.search("quokkafish 100%_", 10)).extracting(r -> r.concept().title()).first()
 			.isEqualTo("Quokkafish 100%_off");
+	}
+
+	@Test
+	void searchFindsOtherNamesAndSaysWhichOne() {
+		long attack = concept("Zorbal infarction", null, 900, 900, 100);
+		concept("Zorb Attack Grill", null, 5, 5, 100);
+		long hidden = concept("Zorb list", "list", 900, 900, 100);
+		for (var name : List.of("Zorb attack", "zorbal Infarction", "ZQ")) {
+			jdbc.update("INSERT INTO concept_aliases VALUES (?, ?)", attack, name);
+		}
+		jdbc.update("INSERT INTO concept_aliases VALUES (?, 'Zorb attack')", hidden);
+
+		var found = repo.search("zorb attack", 10);
+		assertThat(found).extracting(r -> r.concept().title()).startsWith("Zorbal infarction", "Zorb Attack Grill")
+			.doesNotContain("Zorb list").doesNotHaveDuplicates();
+		assertThat(found.getFirst().otherName()).isEqualTo("Zorb attack");
+		assertThat(repo.search("zorb atack", 10).getFirst().concept().title()).isIn("Zorbal infarction", "Zorb Attack Grill");
+		assertThat(repo.search("zq", 10).getFirst().otherName()).isEqualTo("ZQ");
+		assertThat(repo.search("zorbal infarction", 10).getFirst().otherName()).isNull(); // the title itself
 	}
 
 	@Test

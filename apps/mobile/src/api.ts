@@ -46,6 +46,9 @@ export type Concept = {
   pageviews30d: number;
 };
 
+// `otherName` is what matched when it wasn't the title: "WW2" for World War II.
+export type SearchResult = Concept & { otherName: string | null };
+
 // Why one step leads to the next. `pending` bridges are being generated: fetchBridge() waits for one.
 // `none` means the two summaries don't support a connection, so the card shows no bridge.
 export type Bridge = {
@@ -126,7 +129,7 @@ export async function getFeed(): Promise<Feed | null> {
 }
 
 // Topic titles for the start box. Empty on any failure: suggestions are a convenience.
-export async function searchTopics(q: string, signal?: AbortSignal): Promise<Concept[]> {
+export async function searchTopics(q: string, signal?: AbortSignal): Promise<SearchResult[]> {
   try {
     const res = await fetch(`${API_URL}/api/concepts/search?limit=6&q=${encodeURIComponent(q)}`, { signal });
     return res.ok ? await res.json() : [];

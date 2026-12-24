@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, Concept, Feed, generateTrail, getFeed, searchTopics, track } from '../api';
+import { ApiError, Feed, SearchResult, generateTrail, getFeed, searchTopics, track } from '../api';
 import { useAuth } from '../auth';
 import { MAX_CONTENT_WIDTH, shared } from '../layout';
 import { dismissWelcome, needsWelcome, useStore } from '../store';
@@ -25,8 +25,8 @@ const EXAMPLES = ['Octopus', 'Silk Road', 'Black hole', 'Jazz', 'Leonardo da Vin
 // Suggestions start at three letters: shorter prefixes match too much to be useful.
 const MIN_QUERY = 3;
 
-function useSuggestions(query: string): Concept[] {
-  const [found, setFound] = useState<{ q: string; topics: Concept[] }>({ q: '', topics: [] });
+function useSuggestions(query: string): SearchResult[] {
+  const [found, setFound] = useState<{ q: string; topics: SearchResult[] }>({ q: '', topics: [] });
   const q = query.trim();
   useEffect(() => {
     if (q.length < MIN_QUERY) return;
@@ -245,7 +245,11 @@ export default function Home() {
                 )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.suggestionTitle}>{c.title}</Text>
-                  {c.summary ? (
+                  {c.otherName ? (
+                    <Text style={styles.muted} numberOfLines={1}>
+                      Also called {c.otherName}
+                    </Text>
+                  ) : c.summary ? (
                     <Text style={styles.muted} numberOfLines={1}>
                       {c.summary}
                     </Text>
