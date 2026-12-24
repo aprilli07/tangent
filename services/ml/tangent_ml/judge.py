@@ -46,8 +46,8 @@ class Verdict:
 
 def judge_messages(src: ConceptText, dst: ConceptText, bridge: str) -> list[dict[str, str]]:
     user = (
-        f"Passage A ({src.title}):\n{src.summary}\n\n"
-        f"Passage B ({dst.title}):\n{dst.summary}\n\n"
+        f"Passage A ({src.title}):\n{src.source}\n\n"
+        f"Passage B ({dst.title}):\n{dst.source}\n\n"
         f"Explanation:\n{bridge}"
     )
     return [{"role": "system", "content": JUDGE_PROMPT}, {"role": "user", "content": user}]

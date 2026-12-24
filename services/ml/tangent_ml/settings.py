@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # Judge each new bridge before storing it (task 1.9): ~$0.8 per 1K bridges instead of ~$0.05,
     # in the background like generation. Off stores the generator's text unchecked.
     judge_bridges: bool = True
+    # When a bridge can't be written from the two summaries, try again with passages from the full articles (rag/).
+    bridge_passages: bool = True
     kafka_bootstrap: str = "localhost:19092"
     # Entity linker (task 2.5): the topics it reads and the one it writes.
     linker_topics: str = "raw.content.openalex,raw.content.met,raw.content.smithsonian,raw.content.youtube"
