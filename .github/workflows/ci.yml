@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # never halfway through a deploy
 
 permissions:
   contents: read
@@ -94,3 +94,55 @@ jobs:
       - run: make server-check
       - if: failure()
         run: docker compose -f docker-compose.server.yml --env-file .env.server logs --tail 200
+
+  aws:
+    name: AWS files (Terraform, scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - run: shellcheck -S warning infra/aws/*.sh infra/aws/tests/*.sh infra/server/*.sh
+      - run: terraform -chdir=infra/aws fmt -check -recursive
+      - run: terraform -chdir=infra/aws init -backend=false -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/aws validate
+      - run: terraform -chdir=infra/aws test  # with a pretend AWS: needs no account
+
+  rehearsal:
+    name: AWS rehearsal (simulated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - run: infra/aws/tests/rehearse.sh
+
+  deploy:
+    name: Deploy
+    # Only after a merge, and only once `make aws-github` has filled in where to.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE != ''
+    needs: [api, python, mobile, server, aws, rehearsal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write  # to sign in to AWS without a stored key
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - run: infra/aws/deploy.sh
+        env:
+          BUCKET: ${{ vars.AWS_BUCKET }}
+          IMAGE_REPO: ${{ vars.AWS_IMAGE_REPO }}
+          INSTANCE: ${{ vars.AWS_INSTANCE }}
+          IMAGE_TAG: ${{ github.sha }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}

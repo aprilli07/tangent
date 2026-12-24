@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore aws-plan aws-apply aws-settings aws-github aws-on aws-off aws-status aws-logs aws-shell aws-copy-data aws-restore aws-backup-download aws-destroy
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088) and the daily YouTube refresh
 	docker compose up -d --build postgres redis redpanda redpanda-console youtube-refresh
@@ -168,3 +168,42 @@ server-backup: ## Back up the site's database to backups/ now (it does so every 
 
 server-restore: ## Replace the site's database with a backup: FILE=backups/...
 	@infra/server/restore.sh $(or $(FILE),$(error Which one? FILE=backups/...))
+
+aws-plan:      ## What would change on AWS (changes nothing but Terraform's own bucket)
+	@infra/aws/aws.sh plan
+
+aws-apply:     ## Create or change the AWS setup; shows the plan and asks first. Free plan only
+	@infra/aws/aws.sh apply
+
+aws-settings:  ## Send the server's secrets from .env to AWS
+	@infra/aws/aws.sh settings
+
+aws-github:    ## Let GitHub deploy to AWS after each merge
+	@infra/aws/aws.sh github
+
+aws-on:        ## Switch the AWS server on
+	@infra/aws/aws.sh on
+
+aws-off:       ## Back up, then switch it off, so it uses few credits
+	@infra/aws/aws.sh off
+
+aws-status:    ## Plan, credits left, server and newest backup
+	@infra/aws/aws.sh status
+
+aws-logs:      ## What the server and the API last said
+	@infra/aws/aws.sh logs
+
+aws-shell:     ## A terminal on the server
+	@infra/aws/aws.sh shell
+
+aws-copy-data: ## Replace the server's database with the laptop's
+	@infra/aws/aws.sh copy-data
+
+aws-restore:   ## Replace the server's database with a backup from S3: FILE=backups/... (none: lists them)
+	@infra/aws/aws.sh restore $(FILE)
+
+aws-backup-download:## Keep a copy of the newest backup outside AWS, in backups/aws/
+	@infra/aws/aws.sh backup-download
+
+aws-destroy:   ## Delete everything on AWS; asks first
+	@infra/aws/aws.sh destroy

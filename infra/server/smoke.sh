@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks a running server from outside (`make server-check`): pages, API, HTTPS, headers and what must be closed.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || exit 1
 setting() { sed -n "s/^$1=//p" .env.server; }
 host=$(setting SITE_ADDRESS) http=$(setting HTTP_PORT) https=$(setting HTTPS_PORT)
 site="https://$host:${https:-443}" bad=0

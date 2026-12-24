@@ -160,8 +160,8 @@ safe, cheap deployment, not a launch. The order: 5.5 safety, people's data, one-
 | # | Task | Done when |
 |---|---|---|
 | 5.1 🟡 | AWS account on the **Free plan** (created 2026-12-22; ends after 6 months or when the credits are used), MFA, zero-spend alert. Never upgrade it to a paid plan | Alerts confirmed |
-| 5.2 | Terraform: VPC (public subnet), EC2 c7i-flex.large (t4g.medium is not on the Free plan; about $68/month in credits, so stopped when not in use), EBS, S3, IAM, security groups; no ALB/NAT/RDS/EKS/MSK | `terraform apply` from scratch works |
-| 5.3 | Deploy: GHCR images + Docker Compose on EC2, Caddy for TLS, GitHub Actions deploy job | Push to main → deployed |
+| 5.2 🟡 | Terraform (`infra/aws`): one EC2 `c7i-flex.large` (allowed on the Free plan), fixed address, S3, ECR, roles, credit alerts; no ALB/NAT/RDS/EKS/MSK. About $2 of credits a day when on, $6 a month when off, so it switches itself off at night. Practised on every PR against a simulated AWS; not yet on the real one | `make aws-apply` from scratch works |
+| 5.3 🟡 | Deploy: after a merge GitHub builds the images (ECR, so the server needs no stored key), and the server installs them or goes back to the last good release; Caddy for TLS; backups to S3, and to the laptop with `make aws-backup-download`. Practised on every PR against a simulated AWS; not yet on the real one | Push to main → deployed |
 | 5.4 | Observability: OpenTelemetry → Grafana Cloud, Sentry for app + API | Traces across API → ML → Postgres |
 | 5.5 🟡 | Load test with k6; security pass (rate limits, input validation, secrets, CORS) | Numbers in README **Done before going online:** request limits, daily LLM budget, private ports and status pages. Also account deletion, a privacy page and a daily YouTube refresh. `make server` runs the whole site with HTTPS, its own database password, one open service and daily backups. Left: off-server copies of the backups (5.3) |
 | 5.6 | Launch: Waterloo Discords/clubs, r/wikipedia-style communities | 100+ users |

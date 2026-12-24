@@ -16,7 +16,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the execution plan (phases, tasks, accounts
 | `services/ml` | Python FastAPI: embeddings, bridge text via OpenRouter, (later) ranker + knowledge model |
 | `services/ingest` | Source connectors producing `ContentNode` messages to Kafka: one file per source on a shared framework (retries, rate limits, checkpoints, metrics; see [its README](services/ingest/README.md)). Wikipedia, OpenAlex, the Met, the Smithsonian and YouTube done |
 | `pipelines/offline` | DuckDB batch jobs: clickstream → concept graph (done), embeddings, trail pool, ranker training |
-| `infra` | Postgres init; Terraform for AWS goes in `infra/terraform` at launch |
+| `infra` | Postgres init; the server setup (`server`) and AWS (`aws`: Terraform, deploying) |
 | `evals` | Labeled sets for entity linking and bridge faithfulness |
 
 ## Prerequisites
@@ -448,6 +448,65 @@ To fill a new server with the data on the laptop:
 docker compose exec -T postgres pg_dump -U tangent -Fc -Z zstd:3 --no-owner tangent > backups/laptop.dump
 make server-restore FILE=backups/laptop.dump
 ```
+
+## On AWS
+
+One server runs the setup above, and every merge to `main` updates it. It's made for AWS's **Free plan**, where
+credits pay and the card isn't charged. `make aws-apply`, `aws-settings` and `aws-on` refuse to run on a paid account.
+
+| | Uses credits |
+|---|---|
+| Server on (`c7i-flex.large`, 4 GB) | about $2 a day |
+| Server off (disk, address, images, backups) | about $6 a month |
+
+So switch it on when you need it. It also backs up and switches itself off every night at 3:00 Toronto time;
+`auto_stop = false` in `infra/aws/terraform.tfvars` turns that off. Emails arrive once $10, $20 and $40 of
+credits are used in a month.
+
+**Never enable AWS Organizations or IAM Identity Center on the account, and don't click "Upgrade plan":** all of
+these end the Free plan.
+
+### Setting it up (once)
+
+```bash
+brew install awscli hashicorp/tap/terraform
+aws login            # with an admin user that has MFA, not the root user; there are no keys to store
+make aws-plan        # what it would create
+make aws-apply       # shows it again and asks before creating anything
+make aws-settings    # sends the secrets from .env, and makes a database password
+make aws-github      # lets GitHub deploy
+```
+
+Then, on GitHub, run the newest CI run on `main` again ("Re-run all jobs"), which deploys. Once `make aws-status` shows the
+server on and the site opens, `make aws-copy-data` replaces its empty database with the laptop's.
+
+The address is made from the server's IP (`https://1-2-3-4.sslip.io`). For your own name, set
+`site_address = "..."` in `terraform.tfvars`, point the name at the IP (`terraform -chdir=infra/aws output ip`), and run
+`make aws-apply`, then `make aws-off` and `make aws-on`. Either way, add the address to the redirect URLs in Supabase.
+
+### Day to day
+
+```bash
+make aws-on                # a few minutes; installs the newest release
+make aws-off               # backs up first
+make aws-status            # plan, credits left, server, newest backup
+make aws-logs
+make aws-restore FILE=backups/...   # without FILE it lists them
+make aws-backup-download   # keep a copy outside AWS: when the credits or six months run out, the account closes
+make aws-destroy           # delete everything
+```
+
+### How it works
+
+- **Deploying:** after a merge, once every check passes, GitHub builds the images, stores them (ECR) with the
+  release (S3), and tells the server to install it. If the new release doesn't start, the server goes back to the
+  last good one. If the server is off, it installs the release when it's switched on.
+- **Access:** there are no stored AWS keys. GitHub signs in with a short-lived token that only works from this
+  repository's `main` branch. There's no SSH; `make aws-shell` goes through AWS (it needs `brew install --cask session-manager-plugin`).
+- **Secrets** are in Parameter Store, and never in Git or Terraform's state.
+- **Backups** are copied to S3 every hour if there's a new one, and kept for a week. The server can add them but not delete them.
+- **Rehearsal:** on every pull request, `infra/aws/tests/rehearse.sh` practises all of this on a GitHub machine with a simulated AWS.
+- **AI text** is off (`llm_daily_budget_usd = 0`).
 
 ## Tests
 
