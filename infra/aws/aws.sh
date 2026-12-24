@@ -71,12 +71,12 @@ put() {   # put <name> <value>: as a secret, through a private file, so it isn't
 }
 
 case "${1:-}" in
-plan | apply | github | on | off | status | logs | shell | copy-data | backup-download | destroy) prepare ;;
+plan | apply | github | on | off | status | logs | shell | copy-data | restore | backup-download | destroy) prepare ;;
 esac
 
 case "${1:-}" in
 plan) inputs; tf plan ;;
-apply) inputs; free_plan_only; tf apply ;;   # shows the plan and asks
+apply) inputs; free_plan_only; tf apply "${@:2}" ;;   # shows the plan and asks
 
 settings)   # the server's secrets, from .env
   account; free_plan_only
@@ -139,6 +139,13 @@ copy-data)   # the laptop's development database replaces the server's
   remote "$i" "tangent-server restore incoming/laptop.dump"
   aws s3 rm --only-show-errors "s3://$bucket/incoming/laptop.dump" ;;
 
+restore)   # restore backups/...: one of the backups in S3 replaces the server's database
+  key=${2:-}
+  [[ "$key" =~ ^backups/tangent-[0-9-]+\.dump$ ]] || { aws s3 ls "s3://$(tf output -raw bucket)/backups/"; fail "Which one? FILE=backups/..."; }
+  i=$(server)
+  [ "$(state "$i")" = running ] || fail "Switch it on first: make aws-on"
+  remote "$i" "tangent-server restore $key" ;;
+
 backup-download)   # a copy outside AWS: only the newest is kept
   bucket=$(tf output -raw bucket)
   newest=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix backups/tangent- --query 'sort_by(Contents || `[]`, &Key)[-1].Key' --output text)
@@ -155,5 +162,5 @@ destroy)   # Terraform lists everything and asks, twice
   tf destroy -var protect=false
   echo "Secrets stay in Parameter Store under /tangent and cost nothing." ;;
 
-*) fail "use: aws.sh plan|apply|settings|github|on|off|status|logs|shell|copy-data|backup-download|destroy" ;;
+*) fail "use: aws.sh plan|apply|settings|github|on|off|status|logs|shell|copy-data|restore|backup-download|destroy" ;;
 esac

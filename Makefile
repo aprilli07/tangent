@@ -1,4 +1,4 @@
-.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore aws-plan aws-apply aws-settings aws-github aws-on aws-off aws-status aws-logs aws-shell aws-copy-data aws-backup-download aws-destroy
+.PHONY: up up-all down logs psql topics api ml ingest-wiki backfill backfill-descriptions clickstream hygiene embed eval-trails trail-stats lag replay-events knowledge ranker ranker-off ranker-sim experiment experiment-start experiment-stop experiment-sim test-db openalex museums youtube youtube-refresh video-coverage aliases relations relation-edges linker linker-sample linker-evalset linker-eval loadtest loadtest-feed mobile phone web test server server-down server-logs server-check server-backup server-restore aws-plan aws-apply aws-settings aws-github aws-on aws-off aws-status aws-logs aws-shell aws-copy-data aws-restore aws-backup-download aws-destroy
 
 up:            ## Start Postgres, Redis, Redpanda (+ console on :8088) and the daily YouTube refresh
 	docker compose up -d --build postgres redis redpanda redpanda-console youtube-refresh
@@ -198,6 +198,9 @@ aws-shell:     ## A terminal on the server
 
 aws-copy-data: ## Replace the server's database with the laptop's
 	@infra/aws/aws.sh copy-data
+
+aws-restore:   ## Replace the server's database with a backup from S3: FILE=backups/... (none: lists them)
+	@infra/aws/aws.sh restore $(FILE)
 
 aws-backup-download:## Keep a copy of the newest backup outside AWS, in backups/aws/
 	@infra/aws/aws.sh backup-download

@@ -104,17 +104,28 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
-      - run: shellcheck -S warning infra/aws/*.sh infra/server/*.sh
+      - run: shellcheck -S warning infra/aws/*.sh infra/aws/tests/*.sh infra/server/*.sh
       - run: terraform -chdir=infra/aws fmt -check -recursive
       - run: terraform -chdir=infra/aws init -backend=false -input=false -lockfile=readonly
       - run: terraform -chdir=infra/aws validate
       - run: terraform -chdir=infra/aws test  # with a pretend AWS: needs no account
 
+  rehearsal:
+    name: AWS rehearsal (simulated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - run: infra/aws/tests/rehearse.sh
+
   deploy:
     name: Deploy
     # Only after a merge, and only once `make aws-github` has filled in where to.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE != ''
-    needs: [api, python, mobile, server, aws]
+    needs: [api, python, mobile, server, aws, rehearsal]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

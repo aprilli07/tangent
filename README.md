@@ -491,6 +491,7 @@ make aws-on                # a few minutes; installs the newest release
 make aws-off               # backs up first
 make aws-status            # plan, credits left, server, newest backup
 make aws-logs
+make aws-restore FILE=backups/...   # without FILE it lists them
 make aws-backup-download   # keep a copy outside AWS: when the credits or six months run out, the account closes
 make aws-destroy           # delete everything
 ```
@@ -504,6 +505,7 @@ make aws-destroy           # delete everything
   repository's `main` branch. There's no SSH; `make aws-shell` goes through AWS (it needs `brew install --cask session-manager-plugin`).
 - **Secrets** are in Parameter Store, and never in Git or Terraform's state.
 - **Backups** are copied to S3 every hour if there's a new one, and kept for a week. The server can add them but not delete them.
+- **Rehearsal:** on every pull request, `infra/aws/tests/rehearse.sh` practises all of this on a GitHub machine with a simulated AWS.
 - **AI text** is off (`llm_daily_budget_usd = 0`).
 
 ## Tests
