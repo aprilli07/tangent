@@ -11,7 +11,7 @@ expect() { [[ "$2" == *"$3"* ]] && echo "ok    $1" || die "$1: expected '$3' in:
 
 step "A simulated AWS, an image store and a server"
 echo "127.0.0.1 moto 123456789012.moto" | sudo tee -a /etc/hosts >/dev/null
-docker run -d --name moto -p 5000:5000 -e MOTO_IAM_LOAD_MANAGED_POLICIES=true motoserver/moto:5 >/dev/null
+docker run -d --name moto -p 5000:5000 -e MOTO_IAM_LOAD_MANAGED_POLICIES=true motoserver/moto:5.2.7 >/dev/null
 docker run -d --name registry -p 5005:5000 registry:2 >/dev/null
 fake=$(mktemp -d) real=$(command -v aws)
 printf '[default]\ns3 =\n  addressing_style = path\n' > "$fake/config"
