@@ -60,9 +60,13 @@ remote() {   # remote <instance> <command>: run it on the server and show what i
   [ "$status" = Success ]
 }
 
-put() {   # put <name> <value>: as a secret, and not on a command line others can see
-  printf '%s' "$2" | python3 -c 'import json,sys; print(json.dumps({"Name": "/tangent/" + sys.argv[1], "Value": sys.stdin.read(), "Type": "SecureString", "Overwrite": True}))' "$1" |
-    aws ssm put-parameter --cli-input-json file:///dev/stdin >/dev/null
+put() {   # put <name> <value>: as a secret, through a private file, so it isn't on a command line others can see
+  local file status=0   # a file, not a pipe: the AWS CLI reads it twice
+  file=$(umask 077; mktemp "${TMPDIR:-/tmp}/tangent.XXXXXX")
+  printf '%s' "$2" | python3 -c 'import json,sys; print(json.dumps({"Name": "/tangent/" + sys.argv[1], "Value": sys.stdin.read(), "Type": "SecureString", "Overwrite": True}))' "$1" > "$file"
+  aws ssm put-parameter --cli-input-json "file://$file" >/dev/null || status=$?
+  rm -f "$file"
+  [ "$status" = 0 ] || fail "Couldn't store $1"
   echo "Stored $1"
 }
 
