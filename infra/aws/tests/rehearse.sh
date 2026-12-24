@@ -78,6 +78,9 @@ infra/aws/aws.sh settings >/dev/null
 echo "ok    settings are stored, and the password is kept"
 
 export BUCKET=tangent-data-123456789012 IMAGE_REPO=localhost:5005/tangent SUPABASE_URL=https://example.supabase.co SUPABASE_PUBLISHABLE_KEY=made-up
+# Its rule refuses connections without HTTPS, which is all the simulator has. Real AWS keeps the rule.
+expect "storage refuses plain http" "$(aws s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text)" SecureTransport
+aws s3api delete-bucket-policy --bucket "$BUCKET"
 INSTANCE=$(terraform -chdir=infra/aws output -raw instance)
 export INSTANCE
 
@@ -91,7 +94,7 @@ healthy() { expect "the site answers" "$(curl -s https://localhost/health)" UP; 
 sql() { on_server "cd /srv/tangent && docker compose -f docker-compose.server.yml --env-file .env.server exec -T postgres psql -qAt -U tangent -d tangent -c \"$1\""; }
 
 step "First deploy"
-IMAGE_TAG=one infra/aws/deploy.sh || { cat "$fake/out"; die "first deploy"; }
+IMAGE_TAG=one infra/aws/deploy.sh || { cat "$fake/out" || true; die "first deploy"; }
 expect "release" "$(running)" one
 on_server 'cd /srv/tangent && infra/server/smoke.sh'
 sql "CREATE TABLE rehearsal AS SELECT 'kept' AS word"
