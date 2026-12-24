@@ -10,20 +10,27 @@ import java.util.stream.Stream;
 import dev.tangent.api.concept.Concept;
 import dev.tangent.api.concept.ConceptRepository;
 import dev.tangent.api.concept.GraphSnapshotLoader;
+import dev.tangent.api.config.TangentProperties;
 import org.springframework.stereotype.Service;
 
 /** {@link KnowledgeModel} on a person's stored knowledge and the concept graph. */
 @Service
 public class KnowledgeService {
 
+	/** Similar topics are looked up for this many of the ones they met last: one index search each. */
+	private static final int LOOK_AROUND = 20;
+
 	private final KnowledgeRepository knowledge;
 	private final ConceptRepository concepts;
 	private final GraphSnapshotLoader snapshots;
+	private final int similarEach;
 
-	public KnowledgeService(KnowledgeRepository knowledge, ConceptRepository concepts, GraphSnapshotLoader snapshots) {
+	public KnowledgeService(KnowledgeRepository knowledge, ConceptRepository concepts, GraphSnapshotLoader snapshots,
+			TangentProperties props) {
 		this.knowledge = knowledge;
 		this.concepts = concepts;
 		this.snapshots = snapshots;
+		this.similarEach = props.trails().similarNeighbors();
 	}
 
 	/**
@@ -47,22 +54,29 @@ public class KnowledgeService {
 
 	/**
 	 * @param because title of the concept they know that leads to this one
+	 * @param byMeaning found only by a similar summary: no link leads from that one to this
 	 * @param becausePKnown how likely they are to know that one: less if they have only read its card
 	 */
-	public record Suggestion(Concept concept, String because, double becausePKnown, double pKnown) {
+	public record Suggestion(Concept concept, String because, boolean byMeaning, double becausePKnown,
+			double pKnown) {
 	}
 
-	/** Concepts that are probably new to this person, next to ones they know. Empty until we know some. */
+	/**
+	 * Concepts that are probably new to this person, next to ones they know: linked in the graph, or close
+	 * in meaning to one of the last {@link #LOOK_AROUND}. Empty until we know some.
+	 */
 	public List<Suggestion> frontier(UUID user, int limit) {
 		var direct = knowledge.direct(user);
+		var similar = similarEach == 0 ? Map.<Long, List<Long>>of()
+				: concepts.similarTo(knowledge.latestKnown(user, LOOK_AROUND), similarEach);
 		var next = snapshots.current()
-			.map(g -> KnowledgeModel.frontier(direct, g, g, limit))
-			.orElseGet(() -> KnowledgeModel.frontier(direct, concepts, concepts, limit));
+			.map(g -> KnowledgeModel.frontier(direct, g, g, similar, limit))
+			.orElseGet(() -> KnowledgeModel.frontier(direct, concepts, concepts, similar, limit));
 		var ids = next.stream().flatMap(n -> Stream.of(n.conceptId(), n.because())).distinct().toList();
 		var byId = concepts.findAllById(ids).stream().collect(Collectors.toMap(Concept::id, c -> c));
 		return next.stream()
 			.filter(n -> byId.containsKey(n.conceptId()) && byId.containsKey(n.because()))
-			.map(n -> new Suggestion(byId.get(n.conceptId()), byId.get(n.because()).title(),
+			.map(n -> new Suggestion(byId.get(n.conceptId()), byId.get(n.because()).title(), n.byMeaning(),
 					direct.get(n.because()), n.pKnown()))
 			.toList();
 	}

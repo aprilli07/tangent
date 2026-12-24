@@ -100,15 +100,33 @@ class KnowledgeModelTest {
 
 	@Test
 	void theFrontierIsNewAndNextToWhatTheyKnow() {
-		var next = KnowledgeModel.frontier(Map.of(1L, 0.9, 5L, 0.1), GRAPH, FEATURES, 10);
+		var next = KnowledgeModel.frontier(Map.of(1L, 0.9, 5L, 0.1), GRAPH, FEATURES, Map.of(), 10);
 		assertThat(next).extracting(KnowledgeModel.Next::conceptId).containsExactly(3L); // 2 is nearly the same as 1
 		assertThat(next).allMatch(n -> n.because() == 1L && n.pKnown() < 0.6);
 
 		// They said 3 is new: a good next step. They have read 2: no longer one.
-		var after = KnowledgeModel.frontier(Map.of(1L, 0.9, 2L, 0.5, 3L, 0.1), GRAPH, FEATURES, 10);
+		var after = KnowledgeModel.frontier(Map.of(1L, 0.9, 2L, 0.5, 3L, 0.1), GRAPH, FEATURES, Map.of(), 10);
 		assertThat(after).extracting(KnowledgeModel.Next::conceptId).containsExactly(3L);
-		assertThat(KnowledgeModel.frontier(Map.of(), GRAPH, FEATURES, 10)).isEmpty();
-		assertThat(KnowledgeModel.frontier(Map.of(5L, 0.1), GRAPH, FEATURES, 10)).isEmpty();
+		assertThat(KnowledgeModel.frontier(Map.of(), GRAPH, FEATURES, Map.of(), 10)).isEmpty();
+		assertThat(KnowledgeModel.frontier(Map.of(5L, 0.1), GRAPH, FEATURES, Map.of(), 10)).isEmpty();
+	}
+
+	@Test
+	void topicsCloseInMeaningAreFoundWithoutALinkButALinkedOneComesFirst() {
+		// 7 is exactly as close to 1 as 3 is, but nothing leads there; 2 and 4 are too close and too far.
+		var vectors = new HashMap<>(VECTORS);
+		vectors.put(7L, unit(0.7, 2));
+		ConceptFeatures features = ids -> {
+			var out = new HashMap<Long, ConceptFeatures.Features>();
+			ids.forEach(id -> out.put(id, new ConceptFeatures.Features(vectors.get(id), null)));
+			return out;
+		};
+		var next = KnowledgeModel.frontier(Map.of(1L, 0.9), GRAPH, features, Map.of(1L, List.of(1L, 2L, 3L, 4L, 7L)), 10);
+
+		assertThat(next).extracting(KnowledgeModel.Next::conceptId).startsWith(3L, 7L).doesNotContain(1L, 4L);
+		assertThat(next.get(0).byMeaning()).isFalse(); // linked too, so found once
+		assertThat(next.get(1).byMeaning()).isTrue();
+		assertThat(next.get(1).because()).isEqualTo(1L);
 	}
 
 	@Test
@@ -123,7 +141,7 @@ class KnowledgeModelTest {
 			ids.forEach(id -> out.put(id, new ConceptFeatures.Features(vectors.get(id), null)));
 			return out;
 		};
-		var next = KnowledgeModel.frontier(Map.of(1L, 0.9, 9L, 0.9), graph, features, 2);
+		var next = KnowledgeModel.frontier(Map.of(1L, 0.9, 9L, 0.9), graph, features, Map.of(), 2);
 		assertThat(next).extracting(KnowledgeModel.Next::because).containsExactly(1L, 9L);
 	}
 }

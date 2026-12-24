@@ -74,8 +74,8 @@ class FeedIT {
 
 	/** Similarity to a concept made with 1 is {@code x}. */
 	private long concept(String title, double x) {
-		var v = new StringBuilder("[" + x + "," + Math.sqrt(1 - x * x));
-		v.repeat(",0", 382).append(']');
+		var v = new StringBuilder("[").repeat("0,", 30).append(x + "," + Math.sqrt(1 - x * x));
+		v.repeat(",0", 352).append(']'); // no other test uses these two dimensions
 		return jdbc.queryForObject("""
 				INSERT INTO concepts (title, summary, embedding) VALUES (?, 'x', ?::halfvec)
 				ON CONFLICT (title) DO UPDATE SET embedding = excluded.embedding RETURNING id""", Long.class, title, v.toString());
@@ -160,11 +160,15 @@ class FeedIT {
 		long next = concept("Feed Next", 0.7);
 		edge(known, next, 1);
 		trailFrom(next, "Feed Next");
+		trailFrom(concept("Feed Lookalike", 0.72), "Feed Lookalike"); // nothing links to these two
+		trailFrom(concept("Feed Second Lookalike", 0.72), "Feed Second Lookalike");
 		knowledge.record(user, List.of(known), Evidence.SAYS_KNOWN, Instant.now());
 		var personal = feed(reader);
 		assertThat(personal.personal()).isTrue();
 		assertThat(personal.trails().getFirst().title()).isEqualTo("Feed Next");
 		assertThat(personal.trails().getFirst().reason()).isEqualTo("Because you know Feed Known");
+		assertThat(personal.trails()).filteredOn(c -> c.reason().equals("Similar to Feed Known")).singleElement()
+			.satisfies(c -> assertThat(c.title()).endsWith("Lookalike"));
 
 		// What was offered is kept with what the ranker would have known; a ranker that can't be asked changes nothing.
 		var row = jdbc.queryForMap("""

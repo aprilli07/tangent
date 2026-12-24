@@ -3,6 +3,7 @@ package dev.tangent.api.feed;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -35,6 +36,13 @@ public class FeedService {
 
 	/** How many trails each way of choosing may fill; the rest comes from today's selection. */
 	private static final int FROM_FRONTIER = 5;
+	/**
+	 * Of those, topics no link leads to, only a similar summary. They score lower than linked ones, so without
+	 * places of their own nobody would see them, and nobody could tell whether people like them.
+	 */
+	private static final int BY_MEANING = 2;
+	/** Enough suggestions to find both kinds in, and some whose trails repeat others. */
+	private static final int LOOKED_AT = 100;
 	private static final int FROM_INTERESTS = 5;
 
 	/** A pool trail isn't for someone to whom its steps are, on average, more familiar than this. */
@@ -97,21 +105,13 @@ public class FeedService {
 		var direct = stored.direct(user);
 		var interests = Set.copyOf(onboarding.interestsOf(user));
 
-		List<TrailPool.Entry> frontier = new ArrayList<>();
+		var suggestions = knowledge.frontier(user, LOOKED_AT);
 		var shown = new HashSet<Long>();
-		for (var s : knowledge.frontier(user, 3 * FROM_FRONTIER)) {
-			if (frontier.size() == FROM_FRONTIER) {
-				break;
-			}
-			if (shown.contains(s.concept().id())) {
-				continue;
-			}
-			String reason = (s.becausePKnown() >= 0.5 ? "Because you know " : "Because you read about ") + s.because();
-			pool.card(s.concept(), reason, familiar).filter(m -> TrailPool.isNew(m.path(), shown)).ifPresent(m -> {
-				frontier.add(new TrailPool.Entry(null, m.path(), m.card(), m.features()));
-				shown.addAll(m.path());
-			});
-		}
+		var sources = new HashSet<String>(); // one per topic they know: several around the same one are much alike
+		var similar = trails(suggestions.stream().filter(s -> s.byMeaning() && sources.add(s.because())).toList(), BY_MEANING,
+				familiar, shown);
+		var linked = trails(suggestions.stream().filter(s -> !s.byMeaning()).toList(), FROM_FRONTIER - similar.size(), familiar, shown);
+		var frontier = inTurn(linked, similar);
 		List<TrailPool.Entry> others = pool.entries()
 			.stream()
 			.filter(e -> direct.getOrDefault(e.path().getFirst(), 0.0) < KnowledgeModel.PRIOR)
@@ -156,6 +156,28 @@ public class FeedService {
 		return new Feed(id, personal, chosen.stream().map(TrailPool.Entry::card).toList());
 	}
 
+	/** Trails from the first {@code count} suggestions that lead somewhere new. Trying each costs a search, so not all are. */
+	private List<TrailPool.Entry> trails(List<KnowledgeService.Suggestion> from, int count, Map<Long, Double> familiar, Set<Long> shown) {
+		List<TrailPool.Entry> out = new ArrayList<>();
+		for (var s : from.subList(0, Math.min(from.size(), 3 * count))) {
+			if (out.size() == count) {
+				break;
+			}
+			if (shown.contains(s.concept().id())) {
+				continue;
+			}
+			String reason = s.byMeaning() ? "Similar to " + s.because()
+					: (s.becausePKnown() >= 0.5 ? "Because you know " : "Because you read about ") + s.because();
+			pool.card(s.concept(), reason, familiar).filter(m -> TrailPool.isNew(m.path(), shown)).ifPresent(m -> {
+				var features = new HashMap<>(m.features());
+				features.put("by_meaning", s.byMeaning() ? 1.0 : 0.0);
+				out.add(new TrailPool.Entry(null, m.path(), m.card(), features));
+				shown.addAll(m.path());
+			});
+		}
+		return out;
+	}
+
 	static List<TrailPool.Entry> byScore(List<TrailPool.Entry> entries, List<Double> scores) {
 		return IntStream.range(0, entries.size())
 			.boxed()
@@ -169,16 +191,21 @@ public class FeedService {
 		var shown = new HashSet<Long>();
 		frontier.forEach(e -> shown.addAll(e.path()));
 		var fromInterests = take(others.stream().filter(e -> interests.contains(e.interest())).toList(), FROM_INTERESTS, shown);
+		var out = inTurn(frontier, fromInterests);
+		out.addAll(take(others, TrailPool.FEED_SIZE - out.size(), shown));
+		return out;
+	}
+
+	private static List<TrailPool.Entry> inTurn(List<TrailPool.Entry> a, List<TrailPool.Entry> b) {
 		List<TrailPool.Entry> out = new ArrayList<>();
-		for (int i = 0; i < Math.max(frontier.size(), fromInterests.size()); i++) {
-			if (i < frontier.size()) {
-				out.add(frontier.get(i));
+		for (int i = 0; i < Math.max(a.size(), b.size()); i++) {
+			if (i < a.size()) {
+				out.add(a.get(i));
 			}
-			if (i < fromInterests.size()) {
-				out.add(fromInterests.get(i));
+			if (i < b.size()) {
+				out.add(b.get(i));
 			}
 		}
-		out.addAll(take(others, TrailPool.FEED_SIZE - out.size(), shown));
 		return out;
 	}
 

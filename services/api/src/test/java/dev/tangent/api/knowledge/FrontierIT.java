@@ -47,8 +47,12 @@ class FrontierIT {
 
 	/** Similarity to a "Frontier" concept made with 1 is {@code x}. */
 	private long concept(String title, double x) {
-		var v = new StringBuilder("[" + x + "," + Math.sqrt(1 - x * x));
-		v.repeat(",0", 382).append(']');
+		return concept(title, x, 20);
+	}
+
+	private long concept(String title, double x, int axis) {
+		var v = new StringBuilder("[").repeat("0,", axis).append(x + "," + Math.sqrt(1 - x * x));
+		v.repeat(",0", 382 - axis).append(']'); // each test has two dimensions to itself
 		return jdbc.queryForObject("INSERT INTO concepts (title, summary, embedding) VALUES (?, 'x', ?::halfvec) RETURNING id",
 				Long.class, title, v.toString());
 	}
@@ -83,5 +87,24 @@ class FrontierIT {
 			.content("{\"seedTitle\":\"Frontier Seed\",\"length\":2}"))
 			.andExpect(jsonPath("$.steps[1].title").value("Frontier Other"));
 		assertThat(knowledge.direct(user)).containsOnlyKeys(seed, popular);
+	}
+
+	@Test
+	void suggestsTopicsCloseInMeaningThatNothingLinksTo() throws Exception {
+		long known = concept("Frontier Island", 1, 22); // no links at all
+		concept("Frontier Lagoon", 0.72, 22);
+		var reader = jwt().jwt(t -> t.subject("frontier-2"));
+		mvc.perform(get("/api/me/frontier").with(reader)).andExpect(status().isOk());
+		UUID user = jdbc.queryForObject("SELECT id FROM users WHERE auth_subject = 'frontier-2'", UUID.class);
+		knowledge.record(user, List.of(known), Evidence.SAYS_KNOWN, Instant.now());
+
+		mvc.perform(get("/api/me/frontier?limit=50").with(reader))
+			.andExpect(jsonPath("$[?(@.concept.title == 'Frontier Lagoon')].because").value("Frontier Island"))
+			.andExpect(jsonPath("$[?(@.concept.title == 'Frontier Lagoon')].byMeaning").value(true));
+
+		// Said to be new, or barely touched on: nothing to look around from.
+		assertThat(knowledge.latestKnown(user, 5)).containsExactly(known);
+		knowledge.record(user, List.of(known), Evidence.SAYS_NEW, Instant.now().plusSeconds(1));
+		assertThat(knowledge.latestKnown(user, 5)).isEmpty();
 	}
 }

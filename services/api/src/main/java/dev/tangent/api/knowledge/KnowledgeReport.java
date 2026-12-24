@@ -67,9 +67,14 @@ class KnowledgeReport implements ApplicationRunner {
 			var spread = new java.util.HashMap<>(estimates);
 			spread.keySet().removeAll(direct.keySet());
 			print("most likely known, from neighbours (" + spread.size() + " estimated)", spread, 12);
-			System.out.println("-- frontier");
-			service.frontier(user, 12)
-				.forEach(s -> System.out.printf("  %.2f  %s  (you know %s)%n", s.pKnown(), s.concept().title(), s.because()));
+			long asking = System.nanoTime();
+			var next = service.frontier(user, 100);
+			System.out.printf("-- frontier (%.0f ms)%n", (System.nanoTime() - asking) / 1e6);
+			for (boolean byMeaning : new boolean[] { false, true }) {
+				System.out.println(byMeaning ? "   only similar:" : "   linked:");
+				next.stream().filter(s -> s.byMeaning() == byMeaning).limit(12).forEach(s -> System.out.printf(
+						"  %.2f  %s  (you know %s)%n", s.pKnown(), s.concept().title(), s.because()));
+			}
 
 			long asked = System.nanoTime();
 			var trails = json.readValue(feed.personal(user), Feed.class).trails();

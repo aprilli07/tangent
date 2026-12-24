@@ -1,6 +1,7 @@
 package dev.tangent.api.concept;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -126,6 +127,33 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 				) t ORDER BY distance
 				""", (rs, i) -> new SimilarConcept(rs.getLong("id"), rs.getString("title"), rs.getString("summary"),
 				rs.getString("thumbnail_url"), 1 - rs.getDouble("distance")), embedding, excludeId, embedding, limit);
+	}
+
+	/**
+	 * For each of these concepts, the {@code each} usable ones closest in meaning: one HNSW search per
+	 * concept, all in one query. Ones without an embedding are left out.
+	 */
+	@Transactional(readOnly = true)
+	public Map<Long, List<Long>> similarTo(Collection<Long> ids, int each) {
+		Map<Long, List<Long>> out = new HashMap<>();
+		if (ids.isEmpty() || each <= 0) {
+			return out;
+		}
+		jdbc.execute("SET LOCAL hnsw.iterative_scan = relaxed_order");
+		jdbc.execute("SET LOCAL hnsw.ef_search = " + Math.max(40, 2 * each));
+		jdbc.query("""
+				SELECT c.id, near.id
+				FROM concepts c CROSS JOIN LATERAL (
+				    SELECT n.id FROM concepts n
+				    WHERE n.excluded_reason IS NULL AND n.embedding IS NOT NULL AND n.id <> c.id
+				    ORDER BY n.embedding <=> c.embedding
+				    LIMIT ?
+				) near
+				WHERE c.id = ANY(?) AND c.embedding IS NOT NULL
+				""", rs -> {
+			out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+		}, each, ids.toArray(Long[]::new));
+		return out;
 	}
 
 	/**
