@@ -15,7 +15,7 @@ docker run -d --name moto -p 5000:5000 -e MOTO_IAM_LOAD_MANAGED_POLICIES=true mo
 docker run -d --name registry -p 5005:5000 registry:2 >/dev/null
 fake=$(mktemp -d) real=$(command -v aws)
 printf '[default]\ns3 =\n  addressing_style = path\n' > "$fake/config"
-export AWS_ENDPOINT_URL=http://moto:5000 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+export AWS_ENDPOINT_URL=http://moto:5000 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-2
 export AWS_CONFIG_FILE="$fake/config" POLL_SECONDS=1 FAKE="$fake" REAL_AWS="$real"
 docker run -d --name server --network host -v /var/run/docker.sock:/var/run/docker.sock -v /srv/tangent:/srv/tangent \
   -v "$fake/config:/root/.aws/config:ro" -e AWS_ENDPOINT_URL -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \

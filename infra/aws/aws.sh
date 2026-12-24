@@ -3,7 +3,7 @@
 # and Terraform. It refuses to create anything unless the account is on the Free plan.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export AWS_REGION=${AWS_REGION:-us-east-1} AWS_PAGER=
+export AWS_REGION=${AWS_REGION:-us-east-2} AWS_PAGER=
 say() { echo "$@" >&2; }
 fail() { say "$@"; exit 1; }
 

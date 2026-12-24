@@ -463,19 +463,23 @@ So switch it on when you need it. It also backs up and switches itself off every
 `auto_stop = false` in `infra/aws/terraform.tfvars` turns that off. Emails arrive once $10, $20 and $40 of
 credits are used in a month.
 
-**Never enable AWS Organizations or IAM Identity Center on the account, and don't click "Upgrade plan":** all of
-these end the Free plan.
+**Never click "Activate advanced features" or "Upgrade plan" in AWS Settings, and don't enable AWS Organizations or
+IAM Identity Center:** these can end the Free plan.
 
 ### Setting it up (once)
 
 ```bash
 brew install awscli hashicorp/tap/terraform
-aws login            # with an admin user that has MFA, not the root user; there are no keys to store
+aws login --region us-east-2   # your normal AWS sign-in, then your project; there are no keys to store
 make aws-plan        # what it would create
 make aws-apply       # shows it again and asks before creating anything
 make aws-settings    # sends the secrets from .env, and makes a database password
 make aws-github      # lets GitHub deploy
 ```
+
+The setup is in `us-east-2` (Ohio), because accounts from AWS's new sign-up get one region, chosen by AWS. If yours is
+another one, put `AWS_REGION=...` before the `make aws-...` commands. These accounts have no root user, and can't have
+extra users that sign in to the AWS website: turn on MFA for your own sign-in in AWS Settings.
 
 Then, on GitHub, run the newest CI run on `main` again ("Re-run all jobs"), which deploys. Once `make aws-status` shows the
 server on and the site opens, `make aws-copy-data` replaces its empty database with the laptop's.
