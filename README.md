@@ -396,7 +396,7 @@ music ones, since most widely read topics are people and films. It needs `YOUTUB
 `make linker` (with `make api` running) reads every source topic except Wikipedia's and decides
 which concepts each paper, object or video is about; the API stores the links in
 `content_concepts`. It keeps running and links new items as connectors produce them. First run
-`make aliases` once, so the linker knows other names for concepts ("JFK", "Farrokh Bulsara").
+`make aliases` once, so the linker and the search box know other names for concepts ("JFK", "Farrokh Bulsara").
 
 For each item it looks for concept names (titles and Wikidata aliases) in its title, makers,
 subjects and tags, takes the Wikidata ids its source gave (the Met's artists), and adds the
