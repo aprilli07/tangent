@@ -10,6 +10,8 @@ import java.util.stream.IntStream;
 import dev.tangent.api.TestcontainersConfiguration;
 import dev.tangent.api.trail.Edge;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -131,6 +133,36 @@ class ConceptRepositoryIT {
 		assertThat(repo.search("zorb atack", 10).getFirst().concept().title()).isIn("Zorbal infarction", "Zorb Attack Grill");
 		assertThat(repo.search("zq", 10).getFirst().otherName()).isEqualTo("ZQ");
 		assertThat(repo.search("zorbal infarction", 10).getFirst().otherName()).isNull(); // the title itself
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', nullValues = "-", textBlock = """
+			true  | Hentai                    | Anime and manga pornography                          | -
+			true  | Lolicon                   | Genre of sexualized young characters                 | -
+			true  | Missionary position       | Sex position                                         | -
+			true  | Some Actor                | American actress (born 1980)                         | Some Actor is an American pornographic film actress.
+			true  | Erotic art                | Visual art created to incite sexual arousal          | -
+			false | Same-sex marriage         | Marriage of persons of the same sex or gender        | -
+			false | Bisexuality               | Sexual attraction to more than one gender            | -
+			false | Syphilis                  | Sexually transmitted infection                       | -
+			false | Destroyer                 | Type of warship intended to escort other larger ships | -
+			false | Pornography (album)       | 1982 album by the Cure                               | Pornography is the fourth album by the Cure.
+			false | Some Thriller             | 1992 American erotic thriller film                   | -
+			false | Some Singer               | American singer (born 1970)                          | Some Singer sang with the New Pornographers.
+			false | Nothing known             | -                                                    | -
+			""")
+	void adultTopicsAreToldApart(boolean adult, String title, String description, String summary) {
+		assertThat(jdbc.queryForObject("SELECT is_adult(?, ?, ?)", Boolean.class, title, description, summary)).isEqualTo(adult);
+	}
+
+	@Test
+	void adultTopicsStayOutOfOldTrailsAndTrends() {
+		long fine = concept("Adultcheck Fine", null, 1, 1, 1);
+		long adult = concept("Adultcheck Blocked", "adult", 1, 1, 1);
+		long list = concept("Adultcheck List", "list", 1, 1, 1);
+
+		assertThat(repo.findAllById(List.of(list, adult, fine))).extracting(Concept::id).containsExactly(list, fine);
+		assertThat(repo.search("Adultcheck Blocked", 10)).extracting(r -> r.concept().id()).doesNotContain(adult);
 	}
 
 	@Test

@@ -8,6 +8,7 @@ Exclusion rules:
   list         "List of …", "Lists of …", "Index of …": navigation pages, not ideas
   date         years, decades, centuries, "2026 in film", "Deaths in 2026", calendar days
   no_summary   nothing to show on a card (redirects, deleted pages); clears once one arrives
+  adult        sexual or pornographic: the database's is_adult() decides (API migration V20)
 
 Every concept also gets a `category` read from its Wikipedia short description: the head noun of
 "2008 studio album by Taylor Swift" is `album`, of "Sultan of the Ottoman Empire" `sultan`. Trail
@@ -90,6 +91,7 @@ class ConceptStats:
     out_link: int | None
     has_summary: bool
     description: str | None = None
+    adult: bool = False
 
 
 def classify(c: ConceptStats) -> str | None:
@@ -99,6 +101,8 @@ def classify(c: ConceptStats) -> str | None:
         return "date"
     if not c.has_summary:
         return "no_summary"
+    if c.adult:
+        return "adult"
     return None
 
 
@@ -113,8 +117,8 @@ def run(dsn: str, dry_run: bool) -> Counter:
 
     with psycopg.connect(dsn) as conn:
         rows = conn.execute(
-            "SELECT id, title, pageviews_30d, in_direct_30d, out_link_30d, summary IS NOT NULL, short_description"
-            " FROM concepts"
+            "SELECT id, title, pageviews_30d, in_direct_30d, out_link_30d, summary IS NOT NULL, short_description,"
+            " is_adult(title, short_description, summary) FROM concepts"
         ).fetchall()
         stats = [ConceptStats(*r) for r in rows]
         decisions = [(c.id, classify(c), looks_like_bot_traffic(c), category(c.description)) for c in stats]

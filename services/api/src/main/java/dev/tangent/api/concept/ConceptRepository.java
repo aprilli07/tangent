@@ -104,13 +104,14 @@ public class ConceptRepository implements ConceptGraph, ConceptFeatures {
 				""", Concept.ROW_MAPPER, (Object) titles.toArray(String[]::new));
 	}
 
+	/** In the order asked for; adult ones are left out, so an old trail or a trend can't bring them back. */
 	public List<Concept> findAllById(List<Long> ids) {
 		if (ids.isEmpty()) {
 			return List.of();
 		}
 		var rows = jdbc.query("""
 				SELECT id, qid, title, summary, thumbnail_url, pageviews_30d
-				FROM concepts WHERE id = ANY(?)
+				FROM concepts WHERE id = ANY(?) AND excluded_reason IS DISTINCT FROM 'adult'
 				""", Concept.ROW_MAPPER, (Object) ids.toArray(Long[]::new));
 		// Preserve the caller's order (the trail order).
 		return ids.stream()

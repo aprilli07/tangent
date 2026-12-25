@@ -37,9 +37,10 @@ public class TrailPool {
 
 	private static final Logger log = LoggerFactory.getLogger(TrailPool.class);
 
-	static final String POOL = "feed:pool";
-	static final String POPULAR = "feed:popular";
-	static final String DAY = "feed:day";
+	// A new number makes a deployment build new trails at once, not the next morning: 2 is without adult topics.
+	static final String POOL = "feed:2:pool";
+	static final String POPULAR = "feed:2:popular";
+	static final String DAY = "feed:2:day";
 
 	static final int LENGTH = 6;
 	static final int FEED_SIZE = 10;

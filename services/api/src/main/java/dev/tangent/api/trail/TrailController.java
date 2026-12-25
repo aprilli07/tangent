@@ -82,6 +82,9 @@ public class TrailController {
 	public TrailResponse get(@PathVariable UUID id) {
 		var saved = trails.find(id)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No trail " + id));
+		if (concepts.findAllById(saved.path()).size() < saved.path().size()) { // made before a step was blocked
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trail " + id + " is no longer available");
+		}
 		return respond(saved.id(), saved.seed(), saved.path(), saved.score(), null, builder.mediaFor(saved.path()));
 	}
 
