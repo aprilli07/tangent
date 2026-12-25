@@ -30,6 +30,10 @@ def test_real_concepts_are_kept(title):
     assert classify(c(title)) is None
 
 
+def test_adult_topics_are_excluded():
+    assert classify(ConceptStats(1, "Hentai", 9, 1, 1, True, "Anime and manga pornography", adult=True)) == "adult"
+
+
 def test_bot_traffic_needs_both_signals_and_enough_visits():
     # Ansel Adams this month: 99% no-referrer visits, 0.3% clicked onward
     ansel = c("Ansel Adams", visits=2_780_623, direct=2_752_817, onward=8_342)
