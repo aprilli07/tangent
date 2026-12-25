@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 from .bridges import BridgeService, LlmUnavailable, OpenRouter, PostgresBridgeStore, UnknownConcept
 from .budget import DailyBudget
 from .judge import JUDGE_MODEL, make_checker
+from .linker.encoder import load_encoder
 from .next_click.serve import NextClick
+from .rag.store import PassageSearch
 from .ranker.serve import RankerStore, UnknownRanker
 from .settings import settings
 
@@ -22,7 +24,8 @@ async def lifespan(app: FastAPI):
     llm = OpenRouter(app.state.http, settings.openrouter_api_key, settings.llm_model, settings.llm_max_concurrency,
                      DailyBudget(app.state.pool, settings.llm_daily_budget_usd))
     checker = make_checker(llm) if settings.judge_bridges else None
-    app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm, checker, JUDGE_MODEL)
+    lookup = PassageSearch(app.state.pool, app.state.http, _encoder).add_passages if settings.bridge_passages else None
+    app.state.bridges = BridgeService(PostgresBridgeStore(app.state.pool), llm, checker, JUDGE_MODEL, lookup=lookup)
     app.state.rankers = RankerStore(app.state.pool)
     app.state.next_click = NextClick(app.state.pool)
     yield
@@ -36,6 +39,14 @@ app = FastAPI(title="Tangent ML", lifespan=lifespan)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+def _encoder():
+    """The text encoder, or None on the server, whose image has no PyTorch: passages are then found by name."""
+    try:
+        return load_encoder()
+    except ImportError:
+        return None
 
 
 @lru_cache(maxsize=1)

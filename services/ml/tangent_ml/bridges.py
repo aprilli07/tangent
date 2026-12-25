@@ -27,7 +27,9 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 # Bump when the prompt changes: rows keep the version they were written with, so the eval (1.9)
 # can compare versions and stale bridges can be regenerated selectively.
 PROMPT_VERSION = "v2"
+PASSAGES_VERSION = "v3"  # the same rules, given passages from the full articles as well (rag/)
 MAX_WORDS = 40
+LABEL = re.compile(r"\b(concept|passage|source) [AB]\b", re.IGNORECASE)  # the prompt's names, not a reader's
 
 # v1 bridges were usually right but often padded with a second fact unrelated to the link
 # (Moon -> Earth: "Earth's liquid outer core generates a magnetosphere"), addressed the reader
@@ -51,6 +53,12 @@ class ConceptText:
     title: str
     summary: str
     url: str
+    passages: tuple[str, ...] = ()  # from the full article, about the other topic
+
+    @property
+    def source(self) -> str:
+        """Everything the writer may use and the judge checks against."""
+        return "\n\n".join((self.summary, *self.passages))
 
 
 @dataclass(frozen=True)
@@ -85,8 +93,8 @@ class LlmUnavailable(RuntimeError):
 
 def build_messages(src: ConceptText, dst: ConceptText) -> list[dict[str, str]]:
     user = (
-        f"Concept A: {src.title}\nSource A ({src.url}):\n{src.summary}\n\n"
-        f"Concept B: {dst.title}\nSource B ({dst.url}):\n{dst.summary}"
+        f"Concept A: {src.title}\nSource A ({src.url}):\n{src.source}\n\n"
+        f"Concept B: {dst.title}\nSource B ({dst.url}):\n{dst.source}"
     )
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
@@ -195,13 +203,15 @@ class Check:
 
 # (A, B, bridge text) -> verdict with .faithful, .notes() and .cost_usd; see judge.make_checker
 Checker = Callable[[ConceptText, ConceptText, str], Awaitable[Any]]
+# (A's id, A, B's id, B) -> both with passages from their articles; see rag.store.PassageSearch
+Lookup = Callable[[int, ConceptText, int, ConceptText], Awaitable[tuple[ConceptText, ConceptText]]]
 
 
 class BridgeStore(Protocol):
     async def cached(self, src_id: int, dst_id: int) -> Bridge | None: ...
     async def concepts(self, ids: list[int]) -> dict[int, ConceptText]: ...
     async def save(self, src_id: int, dst_id: int, text: str | None, citations: list[dict], model: str,
-                   completion: Completion, check: Check | None = None) -> None: ...
+                   completion: Completion, check: Check | None = None, version: str = PROMPT_VERSION) -> None: ...
     async def stats(self) -> dict: ...
 
 
@@ -209,13 +219,14 @@ class BridgeService:
     """Cache-first bridge lookup. Concurrent requests for the same pair share one LLM call."""
 
     def __init__(self, store: BridgeStore, llm: OpenRouter, checker: Checker | None = None,
-                 checker_model: str = "", attempts: int = 2):
+                 checker_model: str = "", attempts: int = 2, lookup: Lookup | None = None):
         """With a checker, a bridge is stored only if it passes: up to `attempts` writes, else none."""
         self.store = store
         self.llm = llm
         self.checker = checker
         self.checker_model = checker_model
         self.attempts = attempts
+        self.lookup = lookup
         self._in_flight: dict[tuple[int, int], asyncio.Task[Bridge]] = {}
 
     async def get(self, src_id: int, dst_id: int) -> Bridge:
@@ -257,31 +268,47 @@ class BridgeService:
         if missing:
             raise UnknownConcept(f"No usable concept with a summary: {missing}")
         src, dst = found[src_id], found[dst_id]
-        text, completion, check = await self._write_checked(src, dst)
+        text, completion, check, version = await self._write_checked(src_id, src, dst_id, dst)
         citations = [{"title": c.title, "url": c.url} for c in (src, dst)]
-        await self.store.save(src_id, dst_id, text, citations, self.llm.model, completion, check)
+        await self.store.save(src_id, dst_id, text, citations, self.llm.model, completion, check, version)
         return Bridge(src_id, dst_id, text, self.llm.model, cached=False)
 
-    async def _write_checked(self, src: ConceptText, dst: ConceptText) -> tuple[str | None, Completion, Check | None]:
-        text, completion = await write_bridge(self.llm, src, dst)
-        if self.checker is None or text is None:
-            return text, completion, None
-        gen_cost, judge_cost, rejected = completion.cost_usd, Decimal(0), []
+    async def _write_checked(self, src_id: int, src: ConceptText, dst_id: int,
+                             dst: ConceptText) -> tuple[str | None, Completion, Check | None, str]:
+        """The first text that passes, or None; and the prompt version of the last try.
+
+        The first try has only the summaries. Later ones also get passages from the full articles: those rescue
+        most pairs the summaries fail, and make no difference to the others (evals/bridges/results-3.11.md).
+        """
+        gen_cost, judge_cost, rejected, version = None, Decimal(0), [], PROMPT_VERSION
+        text: str | None = None
         for attempt in range(self.attempts):
-            if attempt:
-                text, completion = await write_bridge(self.llm, src, dst)
-                gen_cost = _add(gen_cost, completion.cost_usd)
-                if text is None:
-                    return None, replace(completion, cost_usd=gen_cost), None
+            if attempt == 1 and self.lookup:
+                src, dst = await self.lookup(src_id, src, dst_id, dst)
+                if src.passages or dst.passages:
+                    version = PASSAGES_VERSION
+            if attempt and text is None and version == PROMPT_VERSION:
+                break  # it declined, and there is nothing new to show it
+            text, completion = await write_bridge(self.llm, src, dst)
+            gen_cost = _add(gen_cost, completion.cost_usd)
+            completion = replace(completion, cost_usd=gen_cost)
+            if text is None:
+                continue
+            if LABEL.search(text):
+                rejected.append({"text": text, "unsupported_claims": ["calls a topic by its label in the prompt"]})
+                continue
+            if self.checker is None:
+                return text, completion, None, version
             verdict = await self.checker(src, dst, text)
             judge_cost = _add(judge_cost, verdict.cost_usd)
             if verdict.faithful:
                 notes = {**verdict.notes(), "rejected": rejected}
-                return text, replace(completion, cost_usd=gen_cost), Check(True, self.checker_model, notes, judge_cost)
+                return text, completion, Check(True, self.checker_model, notes, judge_cost), version
             rejected.append({"text": text, "unsupported_claims": verdict.unsupported_claims})
         # nothing passed: store no bridge (shown as none) rather than an unsupported one
         notes = {"unsupported_claims": [], "rejected": rejected}
-        return None, replace(completion, cost_usd=gen_cost), Check(False, self.checker_model, notes, judge_cost)
+        check = Check(False, self.checker_model, notes, judge_cost) if rejected and self.checker else None
+        return None, completion, check, version
 
     async def stats(self) -> dict:
         return await self.store.stats()
@@ -316,7 +343,8 @@ class PostgresBridgeStore:
             ).fetchall()
         return {r[0]: ConceptText(r[1], r[2], wikipedia_url(r[1])) for r in rows}
 
-    async def save(self, src_id, dst_id, text, citations, model, completion, check=None) -> None:
+    async def save(self, src_id, dst_id, text, citations, model, completion, check=None,
+                   version=PROMPT_VERSION) -> None:
         async with self.pool.connection() as conn:
             await conn.execute(
                 """
@@ -327,7 +355,7 @@ class PostgresBridgeStore:
                         %s, %s, %s::jsonb, %s, CASE WHEN %s THEN now() END)
                 ON CONFLICT (src_concept_id, dst_concept_id) DO NOTHING
                 """,
-                (src_id, dst_id, text, json.dumps(citations), model, PROMPT_VERSION,
+                (src_id, dst_id, text, json.dumps(citations), model, version,
                  completion.prompt_tokens, completion.completion_tokens, completion.cost_usd,
                  completion.latency_ms,
                  # faithfulness describes the stored text; a rejected pair stores none, so it stays NULL

@@ -37,9 +37,9 @@ class MemoryStore:
     async def concepts(self, ids):
         return {i: self.concepts_by_id[i] for i in ids if i in self.concepts_by_id}
 
-    async def save(self, src_id, dst_id, text, citations, model, completion, check=None):
+    async def save(self, src_id, dst_id, text, citations, model, completion, check=None, version=b.PROMPT_VERSION):
         self.rows.setdefault((src_id, dst_id), {"text": text, "model": model, "citations": citations,
-                                                "cost": completion.cost_usd, "check": check})
+                                                "cost": completion.cost_usd, "check": check, "version": version})
 
     async def stats(self):
         return {"bridges": len(self.rows)}

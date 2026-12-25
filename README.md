@@ -64,7 +64,7 @@ curl -s localhost:8000/bridges/stats | jq      # bridges written, cost per 1K, L
 ```
 
 Before a new bridge is stored, a second model (`openai/gpt-5-mini`) checks every claim in it against
-the two summaries. A bridge that fails is rewritten once; if that fails too the pair gets no bridge.
+the text it was written from. A bridge that fails is rewritten once; if that fails too the pair gets no bridge.
 `JUDGE_BRIDGES=false` turns this off. The faithfulness eval (task 1.9) lives in
 [evals/bridges](evals/bridges/results-1.9.md):
 
@@ -73,7 +73,22 @@ cd services/ml
 uv run python -m tangent_ml.eval_bridges judge          # judge bridges not judged yet
 uv run python -m tangent_ml.eval_bridges compare 100    # current prompt vs v1 on 100 pairs
 uv run python -m tangent_ml.eval_bridges regenerate     # rewrite judge failures, hide what still fails
+uv run --extra models python -m tangent_ml.eval_passages   # summaries vs article passages: cost estimate; --spend 0.30 runs it
 ```
+
+**Retrieval from full articles.** Two summaries often don't say how their topics connect, so the rewrite gets more to
+work with (`services/ml/tangent_ml/rag`): both full Wikipedia articles, split into passages, and from each the three
+passages most about the other topic. They are found by embedding similarity (bge-small) and by name (BM25), combined
+with reciprocal rank fusion. An article is fetched the first time it is needed and kept in Postgres.
+
+| | Result |
+|---|---|
+| A passage linking to the other topic is in the top 3 (296 cases) | meaning 82%, name 80%, **both 86%** |
+| Pairs the summaries had failed (28): a new try passes the judge | summaries 4, **passages 21** |
+| Pairs that already had a bridge (100): a new try passes | summaries 88, passages 85: no real difference |
+
+That is why passages are only the second try. [Details and limits](evals/bridges/results-3.11.md). The server's image
+has no PyTorch, so there passages are found by name alone. `BRIDGE_PASSAGES=false` turns this off.
 
 Trails are served from an in-memory snapshot of the graph (top 30 links per concept in CSR arrays)
 and the scorer's embeddings and categories, loaded in the background ~20 s after startup (~190 MB).
